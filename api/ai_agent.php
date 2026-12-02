@@ -475,6 +475,51 @@ function lopal_get_ai_tools_schema(): array {
         [
             'type' => 'function',
             'function' => [
+                'name' => 'list_datacenter_products',
+                'description' => 'Получить список всех жидкостей и масел для ЦОД (datacenter.html / kz/datacenter.html).',
+                'parameters' => [
+                    'type' => 'object',
+                    'properties' => new stdClass()
+                ]
+            ]
+        ],
+        [
+            'type' => 'function',
+            'function' => [
+                'name' => 'upsert_datacenter_product',
+                'description' => 'Добавить или обновить продукт ЦОД на datacenter.html и kz/datacenter.html (с несколькими фото и PDF-документами).',
+                'parameters' => [
+                    'type' => 'object',
+                    'required' => ['name', 'series', 'subtitle_ru'],
+                    'properties' => [
+                        'id' => ['type' => 'string', 'description' => 'ID продукта (например d4082, d4086, d4093, d4008, d4010, d4012)'],
+                        'series' => ['type' => 'string', 'enum' => ['cold_plate', 'immersion'], 'description' => 'Серия: cold_plate или immersion'],
+                        'name' => ['type' => 'string', 'description' => 'Название продукта (например Lopal New Energy D4082)'],
+                        'badge_ru' => ['type' => 'string', 'description' => 'Бейдж на русском'],
+                        'badge_kz' => ['type' => 'string', 'description' => 'Бейдж на казахском'],
+                        'subtitle_ru' => ['type' => 'string', 'description' => 'Краткое описание на русском'],
+                        'subtitle_kz' => ['type' => 'string', 'description' => 'Краткое описание на казахском'],
+                        'bullets_ru' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Список преимуществ на русском'],
+                        'bullets_kz' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Список преимуществ на казахском'],
+                        'images' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Массив фото продукта (1-е станет главным)'],
+                        'pdfs' => [
+                            'type' => 'array',
+                            'items' => [
+                                'type' => 'object',
+                                'properties' => [
+                                    'url' => ['type' => 'string'],
+                                    'name' => ['type' => 'string']
+                                ]
+                            ],
+                            'description' => 'Массив PDF-документов (TDS, сертификаты, MSDS) с автогенерацией превью 1-й страницы'
+                        ]
+                    ]
+                ]
+            ]
+        ],
+        [
+            'type' => 'function',
+            'function' => [
                 'name' => 'list_dealers',
                 'description' => 'Получить список всех дилеров, точек продаж и ПЗМ на карте Казахстана.',
                 'parameters' => [
@@ -856,6 +901,80 @@ function lopal_ai_exec_tool(string $name, array $args, bool &$siteChanged): arra
             lopal_build_products_page();
             $siteChanged = true;
             return ['ok' => true, 'deleted' => ($before - count($products)), 'id' => $id];
+
+        case 'list_datacenter_products':
+            return ['ok' => true, 'products' => lopal_read_json('datacenter')];
+
+        case 'upsert_datacenter_product':
+            $dcList = lopal_read_json('datacenter');
+            $id = !empty($args['id']) ? trim($args['id']) : ('dc-' . time());
+            $series = (($args['series'] ?? 'cold_plate') === 'immersion') ? 'immersion' : 'cold_plate';
+
+            $imagesArr = [];
+            if (!empty($args['images']) && is_array($args['images'])) {
+                foreach ($args['images'] as $im) {
+                    $im = trim((string)$im);
+                    if ($im !== '') $imagesArr[] = $im;
+                }
+            }
+            $pdfsArr = [];
+            if (!empty($args['pdfs']) && is_array($args['pdfs'])) {
+                foreach ($args['pdfs'] as $pd) {
+                    $u = is_array($pd) ? trim((string)($pd['url'] ?? '')) : trim((string)$pd);
+                    if ($u === '') continue;
+                    $nm = is_array($pd) ? trim((string)($pd['name'] ?? basename($u))) : basename($u);
+                    $thumbRel = '';
+                    $absPdf = LOPAL_ROOT_DIR . '/' . ltrim($u, '/');
+                    if (file_exists($absPdf) && preg_match('/\.pdf$/i', $absPdf)) {
+                        $pref = preg_replace('/\.pdf$/i', '_thumb', $absPdf);
+                        @exec('pdftoppm -png -singlefile -f 1 -l 1 -scale-to 900 ' . escapeshellarg($absPdf) . ' ' . escapeshellarg($pref) . ' 2>/dev/null');
+                        if (file_exists($pref . '.png')) {
+                            $thumbRel = preg_replace('/\.pdf$/i', '_thumb.png', ltrim($u, '/'));
+                        }
+                    }
+                    $pdfsArr[] = ['url' => ltrim($u, '/'), 'name' => $nm, 'thumb' => $thumbRel];
+                }
+            }
+
+            $item = [
+                'id' => $id,
+                'series' => $series,
+                'name' => trim($args['name'] ?? ''),
+                'badge_ru' => trim($args['badge_ru'] ?? ''),
+                'badge_kz' => trim($args['badge_kz'] ?? ($args['badge_ru'] ?? '')),
+                'subtitle_ru' => trim($args['subtitle_ru'] ?? ''),
+                'subtitle_kz' => trim($args['subtitle_kz'] ?? ($args['subtitle_ru'] ?? '')),
+                'bullets_ru' => is_array($args['bullets_ru'] ?? null) ? $args['bullets_ru'] : [],
+                'bullets_kz' => is_array($args['bullets_kz'] ?? null) ? $args['bullets_kz'] : (is_array($args['bullets_ru'] ?? null) ? $args['bullets_ru'] : []),
+            ];
+            if (!empty($imagesArr)) {
+                $item['images'] = $imagesArr;
+                $item['image'] = $imagesArr[0];
+            }
+            if (!empty($pdfsArr)) {
+                $item['pdfs'] = $pdfsArr;
+            }
+
+            $found = false;
+            foreach ($dcList as $k => $row) {
+                if (($row['id'] ?? '') === $id) {
+                    $dcList[$k] = array_merge($row, $item);
+                    $found = true;
+                    break;
+                }
+            }
+            if (!$found) {
+                if (empty($item['images'])) {
+                    $item['images'] = ['assets/datacenter/d4082.png'];
+                    $item['image'] = 'assets/datacenter/d4082.png';
+                }
+                if (empty($item['pdfs'])) $item['pdfs'] = [];
+                $dcList[] = $item;
+            }
+            lopal_write_json('datacenter', $dcList, 'ai_upsert_dc');
+            lopal_build_datacenter_pages();
+            $siteChanged = true;
+            return ['ok' => true, 'message' => 'Продукт ЦОД сохранен, datacenter.html (RU) и kz/datacenter.html (KZ) пересобраны', 'product' => $item];
 
         case 'list_dealers':
             return ['ok' => true, 'dealers' => lopal_read_json('dealers')];
@@ -1337,7 +1456,7 @@ if ($action === 'chat') {
         . "   - После загрузки для каждого PDF автоматически создаётся превью 1-й страницы, видны название файла, кнопка «Открыть ↗» и «✕» (удалить).\n"
         . "   - В карусели у клиента миниатюры PDF появляются в ряду миниатюр сразу после всех фото товара (с уменьшенной 1-й страницей и красным значком PDF в углу). При клике на миниатюру выводится крупное превью 1-й страницы с названием файла и кнопкой «Открыть / скачать PDF ↗», а при клике по самому большому превью открывается PDF-файл целиком.\n"
         . "3. Другие актуальные разделы сайта:\n"
-        . "   - Раздел «Охлаждение ЦОД» (datacenter.html и kz/datacenter.html): жидкости для охлаждающих пластин Cold Plate (D4082, D4086, D4093) и диэлектрические масла для иммерсионного охлаждения (D4008, D4010, D4012).\n"
+        . "   - Раздел «Охлаждение ЦОД» (datacenter.html и kz/datacenter.html): жидкости для охлаждающих пластин Cold Plate (D4082, D4086, D4093) и диэлектрические масла для иммерсионного охлаждения (D4008, D4010, D4012). Редактируется во вкладке админки «🖥️ ЦОД» (?tab=datacenter) или через инструменты AI list_datacenter_products / upsert_datacenter_product — поддерживаются несколько фото (выбор главного, удаление) и несколько PDF-документов (TDS/сертификаты/MSDS до 15 МБ) с автопревью 1-й страницы в карусели.\n"
         . "   - Кнопка «Кабинет Дилера» в шапке и подвале ведёт напрямую на B2B-портал https://orders.lopal.kz.\n"
         . "   - Баннер Kaspi.kz (https://kaspi.kz/shop/search/?text=lopal) размещён на странице service-points.html и в модальном окне «Где купить».\n\n"
         . "Правила:\n"

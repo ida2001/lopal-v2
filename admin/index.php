@@ -297,6 +297,89 @@ if ($isLogged && $_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST['cms_act
         $flashMessage = 'Товар удален из каталога.';
     }
 
+    // 4b. Сохранение / добавление продукта ЦОД (datacenter.html + kz/datacenter.html)
+    if ($act === 'save_dc_product') {
+        $dcList = lopal_read_json('datacenter');
+        $id = !empty($_POST['id']) ? trim($_POST['id']) : ('dc-' . time());
+        $series = ($_POST['series'] ?? 'cold_plate') === 'immersion' ? 'immersion' : 'cold_plate';
+
+        $imagesArr = [];
+        if (!empty($_POST['images_json'])) {
+            $dec = json_decode($_POST['images_json'], true);
+            if (is_array($dec)) {
+                foreach ($dec as $u) {
+                    $u = trim((string)$u);
+                    if ($u !== '') $imagesArr[] = $u;
+                }
+            }
+        }
+        $imagesArr = array_values(array_unique($imagesArr));
+        if (empty($imagesArr)) $imagesArr = ['assets/datacenter/d4082.png'];
+
+        $pdfsArr = [];
+        if (!empty($_POST['pdfs_json'])) {
+            $decP = json_decode($_POST['pdfs_json'], true);
+            if (is_array($decP)) {
+                foreach ($decP as $pd) {
+                    if (!is_array($pd)) continue;
+                    $u = trim((string)($pd['url'] ?? ''));
+                    if ($u === '') continue;
+                    $pdfsArr[] = [
+                        'url' => $u,
+                        'name' => trim((string)($pd['name'] ?? basename($u))),
+                        'thumb' => trim((string)($pd['thumb'] ?? '')),
+                    ];
+                }
+            }
+        }
+
+        $bulletsRu = array_values(array_filter(array_map('trim', preg_split('/\r?\n/', $_POST['bullets_ru'] ?? ''))));
+        $bulletsKz = array_values(array_filter(array_map('trim', preg_split('/\r?\n/', $_POST['bullets_kz'] ?? ''))));
+        if (empty($bulletsKz)) $bulletsKz = $bulletsRu;
+
+        $badgeRu = trim($_POST['badge_ru'] ?? '');
+        $badgeKz = trim($_POST['badge_kz'] ?? '') ?: $badgeRu;
+        $subRu = trim($_POST['subtitle_ru'] ?? '');
+        $subKz = trim($_POST['subtitle_kz'] ?? '') ?: $subRu;
+
+        $item = [
+            'id' => $id,
+            'series' => $series,
+            'name' => trim($_POST['name'] ?? ''),
+            'badge_ru' => $badgeRu,
+            'badge_kz' => $badgeKz,
+            'subtitle_ru' => $subRu,
+            'subtitle_kz' => $subKz,
+            'bullets_ru' => $bulletsRu,
+            'bullets_kz' => $bulletsKz,
+            'image' => $imagesArr[0],
+            'images' => $imagesArr,
+            'pdfs' => $pdfsArr,
+        ];
+        $found = false;
+        foreach ($dcList as $k => $row) {
+            if (($row['id'] ?? '') === $id) {
+                $dcList[$k] = array_merge($row, $item);
+                $found = true;
+                break;
+            }
+        }
+        if (!$found) $dcList[] = $item;
+        lopal_write_json('datacenter', $dcList, 'admin_save_dc');
+        lopal_build_datacenter_pages();
+        $flashMessage = $found ? 'Карточка ЦОД обновлена на datacenter.html (RU и KZ)!' : 'Новый продукт ЦОД добавлен на datacenter.html (RU и KZ)!';
+    }
+
+    // 4c. Удаление продукта ЦОД
+    if ($act === 'delete_dc_product') {
+        $id = trim($_POST['id'] ?? '');
+        $dcList = lopal_read_json('datacenter');
+        $dcList = array_values(array_filter($dcList, fn($x) => ($x['id'] ?? '') !== $id));
+        lopal_write_json('datacenter', $dcList, 'admin_del_dc');
+        lopal_build_datacenter_pages();
+        $flashMessage = 'Продукт ЦОД удалён со страницы datacenter.html.';
+    }
+
     // 5. Сохранение / добавление дилера
     if ($act === 'save_dealer') {
         $dealers = lopal_read_json('dealers');
@@ -384,6 +467,7 @@ if ($isLogged && $_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST['cms_act
 
 $newsList = $isLogged ? lopal_read_json('news') : [];
 $productsList = $isLogged ? lopal_read_json('products') : [];
+$dcProductsList = $isLogged ? lopal_read_json('datacenter') : [];
 $dealersList = $isLogged ? lopal_read_json('dealers') : [];
 $settings = $isLogged ? lopal_read_json('settings') : [];
 $dsModel = $settings['deepseek_model'] ?? 'deepseek-flash';
@@ -496,6 +580,7 @@ if ($activeTab === 'mcp') {
       <a href="?tab=pages" class="tab-btn <?= $activeTab === 'pages' ? 'active' : '' ?>">🎨 Страницы и Меню (Визуальный редактор)</a>
       <a href="?tab=news" class="tab-btn <?= $activeTab === 'news' ? 'active' : '' ?>">📰 Новости (<?= count($newsList) ?>)</a>
       <a href="?tab=products" class="tab-btn <?= $activeTab === 'products' ? 'active' : '' ?>">🛢️ Каталог масел (<?= count($productsList) ?>)</a>
+      <a href="?tab=datacenter" class="tab-btn <?= $activeTab === 'datacenter' ? 'active' : '' ?>">🖥️ ЦОД (<?= count($dcProductsList) ?>)</a>
       <a href="?tab=dealers" class="tab-btn <?= $activeTab === 'dealers' ? 'active' : '' ?>">📍 Точки продаж и СТО (<?= count($dealersList) ?>)</a>
       <a href="?tab=settings" class="tab-btn <?= $activeTab === 'settings' ? 'active' : '' ?>">⚙️ Контакты и Настройки</a>
       <a href="?tab=backups" class="tab-btn <?= $activeTab === 'backups' ? 'active' : '' ?>">⏪ Откат и Бэкапы</a>
@@ -686,6 +771,120 @@ if ($activeTab === 'mcp') {
                 <input type="hidden" name="cms_action" value="delete_product">
                 <input type="hidden" name="active_tab" value="products">
                 <input type="hidden" name="id" value="<?= htmlspecialchars($p['id']) ?>">
+                <button type="submit" class="btn btn-danger">🗑️</button>
+              </form>
+            </div>
+          </div>
+        <?php endforeach; ?>
+      </div>
+    <?php endif; ?>
+
+    <?php if ($activeTab === 'datacenter'): ?>
+      <div class="card">
+        <h2>🖥️ Добавить или изменить жидкость для ЦОД</h2>
+        <p class="sub">Автоматически пересобирает карточки на <code>datacenter.html</code> и <code>kz/datacenter.html</code> (с каруселью фото и превью PDF).</p>
+        <form method="post">
+          <input type="hidden" name="cms_action" value="save_dc_product">
+          <input type="hidden" name="active_tab" value="datacenter">
+          <input type="hidden" name="id" id="dc_id" value="">
+          <div class="grid-2">
+            <div>
+              <label>Название продукта ЦОД *</label>
+              <input type="text" name="name" id="dc_name" required placeholder="Например: Lopal New Energy D4082">
+            </div>
+            <div>
+              <label>Серия охлаждения</label>
+              <select name="series" id="dc_series">
+                <option value="cold_plate">1. Охлаждающие пластины (Cold Plate Coolant)</option>
+                <option value="immersion">2. Иммерсионное охлаждение (Immersion Cooling Oil)</option>
+              </select>
+            </div>
+          </div>
+          <div class="grid-2">
+            <div>
+              <label>Бейдж (RU)</label>
+              <input type="text" name="badge_ru" id="dc_badge_ru" placeholder="Охлаждающая пластина · Этиленгликоль">
+            </div>
+            <div>
+              <label>Бейдж (KZ, если пусто — берётся RU)</label>
+              <input type="text" name="badge_kz" id="dc_badge_kz" placeholder="Cold Plate · Этиленгликоль негізінде">
+            </div>
+          </div>
+          <div class="grid-2">
+            <div>
+              <label>Краткий подзаголовок (RU) *</label>
+              <input type="text" name="subtitle_ru" id="dc_sub_ru" required placeholder="Низкопроводный теплоноситель для ЦОД...">
+            </div>
+            <div>
+              <label>Краткий подзаголовок (KZ)</label>
+              <input type="text" name="subtitle_kz" id="dc_sub_kz" placeholder="Электр өткізгіштігі төмен жылу тасымалдағыш...">
+            </div>
+          </div>
+
+          <!-- Мультизагрузка фото ЦОД -->
+          <div style="margin:12px 0;padding:16px;background:#F8FAFC;border:1px solid var(--border);border-radius:12px;">
+            <label style="margin-bottom:8px;">📷 Фотографии продукта ЦОД (пачкой или по одному)</label>
+            <input type="hidden" name="images_json" id="dc_images_json" value="[]">
+            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+              <input type="file" id="dc_images_input" multiple accept="image/jpeg,image/png,image/webp" style="display:none;" onchange="uploadDcImages(this)">
+              <button type="button" class="btn btn-outline" onclick="document.getElementById('dc_images_input').click()">➕ Загрузить фото (JPG/PNG/WEBP)</button>
+              <span id="dc_img_status" style="font-size:12.5px;color:var(--muted);"></span>
+            </div>
+            <div id="dc_images_strip" style="display:flex;flex-wrap:wrap;gap:10px;margin-top:12px;"></div>
+          </div>
+
+          <!-- Мультизагрузка PDF ЦОД -->
+          <div style="margin:12px 0;padding:16px;background:#F8FAFC;border:1px solid var(--border);border-radius:12px;">
+            <label style="margin-bottom:8px;">📄 PDF-документы (TDS / сертификаты / MSDS — можно несколько, до 15 МБ)</label>
+            <input type="hidden" name="pdfs_json" id="dc_pdfs_json" value="[]">
+            <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
+              <input type="file" id="dc_pdf_input" multiple accept="application/pdf,.pdf" style="display:none;" onchange="uploadDcPdf(this)">
+              <button type="button" class="btn btn-outline" onclick="document.getElementById('dc_pdf_input').click()">📎 Загрузить PDF (можно несколько, до 15 МБ)</button>
+              <span id="dc_pdf_status" style="font-size:12.5px;color:var(--muted);"></span>
+            </div>
+            <div id="dc_pdfs_strip" style="display:flex;flex-wrap:wrap;gap:10px;margin-top:12px;"></div>
+          </div>
+
+          <div class="grid-2">
+            <div>
+              <label>Преимущества / характеристики (RU, по одному пункту на строку)</label>
+              <textarea name="bullets_ru" id="dc_bullets_ru" rows="4" required></textarea>
+            </div>
+            <div>
+              <label>Преимущества / характеристики (KZ, по одному пункту на строку)</label>
+              <textarea name="bullets_kz" id="dc_bullets_kz" rows="4"></textarea>
+            </div>
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:8px;">
+            <button type="submit" class="btn btn-green">💾 Сохранить продукт ЦОД</button>
+            <button type="button" class="btn btn-outline" onclick="resetDcForm()">Очистить форму</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="card">
+        <h2>Продукты ЦОД на datacenter.html (<?= count($dcProductsList) ?>)</h2>
+        <?php foreach ($dcProductsList as $dp): ?>
+          <div class="item-row">
+            <img src="../<?= htmlspecialchars($dp['image'] ?? '') ?>" alt="" style="background:#FFF;object-fit:contain;">
+            <div style="flex:1;">
+              <div style="font-size:12px;color:var(--green);font-weight:700;"><?= ($dp['series'] ?? '') === 'immersion' ? 'Immersion Cooling Oil' : 'Cold Plate Coolant' ?> · [<?= htmlspecialchars($dp['id']) ?>]</div>
+              <div style="font-size:16px;font-weight:700;margin:3px 0;"><?= htmlspecialchars($dp['name'] ?? '') ?></div>
+              <div style="font-size:13px;color:#475569;"><?= htmlspecialchars($dp['subtitle_ru'] ?? '') ?></div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">
+                <?php $dcImgCnt = !empty($dp['images']) ? count($dp['images']) : (!empty($dp['image']) ? 1 : 0); ?>
+                <span style="font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:99px;background:#F1F5F9;color:#334155;">📷 <?= $dcImgCnt ?> фото</span>
+                <?php foreach (($dp['pdfs'] ?? []) as $rp): ?>
+                  <a href="../<?= htmlspecialchars($rp['url']) ?>" target="_blank" rel="noopener" style="font-size:11.5px;font-weight:700;padding:2px 9px;border-radius:99px;background:#ECFDF5;color:#047857;border:1px solid #A7F3D0;text-decoration:none;">📄 <?= htmlspecialchars($rp['name'] ?: basename($rp['url'])) ?> ↗</a>
+                <?php endforeach; ?>
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;">
+              <button type="button" class="btn btn-outline" onclick='editDcProduct(<?= json_encode($dp, JSON_HEX_APOS | JSON_HEX_QUOT) ?>)'>✏️ Изменить</button>
+              <form method="post" onsubmit="return confirm('Удалить этот продукт ЦОД?');">
+                <input type="hidden" name="cms_action" value="delete_dc_product">
+                <input type="hidden" name="active_tab" value="datacenter">
+                <input type="hidden" name="id" value="<?= htmlspecialchars($dp['id']) ?>">
                 <button type="submit" class="btn btn-danger">🗑️</button>
               </form>
             </div>
@@ -1769,6 +1968,144 @@ if ($activeTab === 'mcp') {
   if (document.getElementById('prod_images_strip')) {
     renderProductImagesStrip();
     renderProductPdfsStrip();
+  }
+
+  let currentDcImages = [];
+  let currentDcPdfs = [];
+
+  function renderDcImagesStrip() {
+    const strip = document.getElementById('dc_images_strip');
+    const jsonInp = document.getElementById('dc_images_json');
+    if (!strip) return;
+    jsonInp.value = JSON.stringify(currentDcImages);
+    if (!currentDcImages.length) {
+      strip.innerHTML = '<span style="font-size:12.5px;color:#64748B;">Фотографии пока не добавлены.</span>';
+      return;
+    }
+    strip.innerHTML = currentDcImages.map((url, idx) => `
+      <div style="width:128px;background:#FFF;border:${idx === 0 ? '2px solid #00843D' : '1px solid #CBD5E1'};border-radius:10px;padding:6px;display:flex;flex-direction:column;gap:5px;position:relative;">
+        ${idx === 0 ? '<span style="position:absolute;top:6px;left:6px;background:#00843D;color:#FFF;font-size:10px;font-weight:800;padding:2px 6px;border-radius:99px;">Главное</span>' : ''}
+        <img src="../${url}" alt="" style="width:100%;height:84px;object-fit:contain;border-radius:6px;background:#F8FAFC;">
+        <div style="display:flex;gap:4px;">
+          ${idx > 0 ? `<button type="button" onclick="makeMainDcImage(${idx})" style="flex:1;font-size:10.5px;font-weight:700;padding:4px 5px;border:1px solid #CBD5E1;border-radius:6px;background:#F8FAFC;cursor:pointer;">★ Главным</button>` : '<span style="flex:1;font-size:10.5px;color:#00843D;font-weight:700;text-align:center;padding:4px 0;">#1 Основное</span>'}
+          <button type="button" onclick="removeDcImage(${idx})" style="font-size:11px;font-weight:700;padding:4px 7px;border:1px solid #FECACA;border-radius:6px;background:#FEF2F2;color:#DC2626;cursor:pointer;">✕</button>
+        </div>
+      </div>
+    `).join('');
+  }
+  function makeMainDcImage(idx) {
+    const [p] = currentDcImages.splice(idx, 1);
+    currentDcImages.unshift(p);
+    renderDcImagesStrip();
+  }
+  function removeDcImage(idx) {
+    currentDcImages.splice(idx, 1);
+    renderDcImagesStrip();
+  }
+  async function uploadDcImages(input) {
+    if (!input.files || !input.files.length) return;
+    const st = document.getElementById('dc_img_status');
+    st.textContent = '⏳ Загрузка фото...';
+    const fd = new FormData();
+    for (const f of input.files) fd.append('files[]', f);
+    try {
+      const res = await fetch('?ajax_upload=product_images', { method: 'POST', body: fd });
+      const data = await res.json();
+      if (data.urls && data.urls.length) {
+        data.urls.forEach(u => { if (!currentDcImages.includes(u)) currentDcImages.push(u); });
+        renderDcImagesStrip();
+        st.textContent = '✅ Загружено: ' + data.urls.length;
+      } else {
+        st.textContent = '⚠️ ' + ((data.errors && data.errors.join('; ')) || 'Ошибка загрузки');
+      }
+    } catch (e) { st.textContent = '⚠️ Ошибка сети'; }
+    input.value = '';
+  }
+
+  function renderDcPdfsStrip() {
+    const strip = document.getElementById('dc_pdfs_strip');
+    const jsonInp = document.getElementById('dc_pdfs_json');
+    if (!strip) return;
+    jsonInp.value = JSON.stringify(currentDcPdfs);
+    if (!currentDcPdfs.length) {
+      strip.innerHTML = '<span style="font-size:12.5px;color:#64748B;">PDF-документы пока не прикреплены.</span>';
+      return;
+    }
+    strip.innerHTML = currentDcPdfs.map((doc, idx) => `
+      <div style="width:150px;background:#FFF;border:1px solid #CBD5E1;border-radius:10px;padding:7px;display:flex;flex-direction:column;gap:6px;position:relative;">
+        <span style="position:absolute;top:7px;right:7px;background:#DC2626;color:#FFF;font-size:9.5px;font-weight:800;padding:2px 6px;border-radius:6px;">PDF</span>
+        ${doc.thumb ? `<img src="../${doc.thumb}" alt="" style="width:100%;height:96px;object-fit:contain;border-radius:6px;background:#F8FAFC;border:1px solid #E2E8F0;">` : `<div style="width:100%;height:96px;display:flex;align-items:center;justify-content:center;font-size:32px;background:#F8FAFC;border-radius:6px;border:1px solid #E2E8F0;">📄</div>`}
+        <div title="${doc.name || ''}" style="font-size:11px;font-weight:700;color:#0F172A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${doc.name || doc.url.split('/').pop()}</div>
+        <div style="display:flex;gap:4px;">
+          <a href="../${doc.url}" target="_blank" rel="noopener" style="flex:1;text-align:center;font-size:10.5px;font-weight:700;padding:4px 5px;border:1px solid #CBD5E1;border-radius:6px;background:#F8FAFC;color:#0F172A;text-decoration:none;">Открыть ↗</a>
+          <button type="button" onclick="removeDcPdf(${idx})" style="font-size:11px;font-weight:700;padding:4px 7px;border:1px solid #FECACA;border-radius:6px;background:#FEF2F2;color:#DC2626;cursor:pointer;">✕</button>
+        </div>
+      </div>
+    `).join('');
+  }
+  function removeDcPdf(idx) {
+    currentDcPdfs.splice(idx, 1);
+    renderDcPdfsStrip();
+  }
+  async function uploadDcPdf(input) {
+    if (!input.files || !input.files.length) return;
+    const st = document.getElementById('dc_pdf_status');
+    const fd = new FormData();
+    let cnt = 0;
+    for (const f of input.files) {
+      if (!f.name.toLowerCase().endsWith('.pdf') || f.size > 15 * 1024 * 1024) continue;
+      fd.append('pdf_files[]', f);
+      cnt++;
+    }
+    if (!cnt) { st.textContent = '⚠️ Только .pdf до 15 МБ'; input.value = ''; return; }
+    st.textContent = '⏳ Загрузка PDF и генерация превью...';
+    try {
+      const res = await fetch('?ajax_upload=product_pdf', { method: 'POST', body: fd });
+      const data = await res.json();
+      if (data.pdfs && data.pdfs.length) {
+        data.pdfs.forEach(d => currentDcPdfs.push(d));
+        renderDcPdfsStrip();
+        st.textContent = '✅ Загружено PDF: ' + data.pdfs.length;
+      } else {
+        st.textContent = '⚠️ ' + ((data.errors && data.errors.join('; ')) || 'Ошибка загрузки PDF');
+      }
+    } catch (e) { st.textContent = '⚠️ Ошибка сети'; }
+    input.value = '';
+  }
+  function resetDcForm() {
+    document.getElementById('dc_id').value = '';
+    document.getElementById('dc_name').value = '';
+    document.getElementById('dc_series').value = 'cold_plate';
+    document.getElementById('dc_badge_ru').value = '';
+    document.getElementById('dc_badge_kz').value = '';
+    document.getElementById('dc_sub_ru').value = '';
+    document.getElementById('dc_sub_kz').value = '';
+    document.getElementById('dc_bullets_ru').value = '';
+    document.getElementById('dc_bullets_kz').value = '';
+    currentDcImages = [];
+    currentDcPdfs = [];
+    renderDcImagesStrip();
+    renderDcPdfsStrip();
+  }
+  function editDcProduct(p) {
+    document.getElementById('dc_id').value = p.id || '';
+    document.getElementById('dc_name').value = p.name || '';
+    document.getElementById('dc_series').value = p.series || 'cold_plate';
+    document.getElementById('dc_badge_ru').value = p.badge_ru || '';
+    document.getElementById('dc_badge_kz').value = p.badge_kz || '';
+    document.getElementById('dc_sub_ru').value = p.subtitle_ru || '';
+    document.getElementById('dc_sub_kz').value = p.subtitle_kz || '';
+    document.getElementById('dc_bullets_ru').value = (p.bullets_ru || []).join('\n');
+    document.getElementById('dc_bullets_kz').value = (p.bullets_kz || []).join('\n');
+    currentDcImages = Array.isArray(p.images) && p.images.length ? [...p.images] : (p.image ? [p.image] : []);
+    currentDcPdfs = Array.isArray(p.pdfs) ? p.pdfs.map(x => ({ url: x.url || '', name: x.name || '', thumb: x.thumb || '' })) : [];
+    renderDcImagesStrip();
+    renderDcPdfsStrip();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+  if (document.getElementById('dc_images_strip')) {
+    renderDcImagesStrip();
+    renderDcPdfsStrip();
   }
   // =================== Интерактивная карта выбора точки дилера (Leaflet) ===================
   let dealerMap = null;

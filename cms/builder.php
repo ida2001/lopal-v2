@@ -544,6 +544,152 @@ function lopal_build_products_page(): bool {
     return $ok;
 }
 
+function lopal_render_dc_cards_html(array $items, bool $isKz = false): string {
+    $prefix = $isKz ? '../' : '';
+    $askLabel = $isKz ? 'Баға мен TDS сұрату' : 'Запросить цену и TDS';
+    $pdfLabel = '📄 PDF';
+    $out = "\n";
+
+    foreach ($items as $p) {
+        $name = htmlspecialchars((string)($p['name'] ?? ''), ENT_QUOTES, 'UTF-8');
+        $isImm = (($p['series'] ?? 'cold_plate') === 'immersion');
+        $typeClass = $isImm ? 'dc-prod-type is-immersion' : 'dc-prod-type';
+        $badge = htmlspecialchars((string)($isKz ? ($p['badge_kz'] ?? $p['badge_ru'] ?? '') : ($p['badge_ru'] ?? '')), ENT_QUOTES, 'UTF-8');
+        $sub = htmlspecialchars((string)($isKz ? ($p['subtitle_kz'] ?? $p['subtitle_ru'] ?? '') : ($p['subtitle_ru'] ?? '')), ENT_QUOTES, 'UTF-8');
+        $bullets = $isKz ? ($p['bullets_kz'] ?? $p['bullets_ru'] ?? []) : ($p['bullets_ru'] ?? []);
+
+        $galleryItems = [];
+        if (!empty($p['images']) && is_array($p['images'])) {
+            foreach ($p['images'] as $im) {
+                $im = trim((string)$im);
+                if ($im !== '') $galleryItems[] = ['type' => 'image', 'src' => $prefix . ltrim($im, '/')];
+            }
+        }
+        if (empty($galleryItems)) {
+            $fb = trim((string)($p['image'] ?? 'assets/datacenter/d4082.png'));
+            $galleryItems[] = ['type' => 'image', 'src' => $prefix . ltrim($fb, '/')];
+        }
+
+        $rawPdfs = [];
+        if (!empty($p['pdfs']) && is_array($p['pdfs'])) {
+            foreach ($p['pdfs'] as $pd) {
+                if (is_array($pd) && !empty($pd['url'])) {
+                    $rawPdfs[] = [
+                        'url' => trim((string)$pd['url']),
+                        'name' => trim((string)($pd['name'] ?? basename((string)$pd['url']))),
+                        'thumb' => trim((string)($pd['thumb'] ?? '')),
+                    ];
+                }
+            }
+        }
+        foreach ($rawPdfs as $pd) {
+            $galleryItems[] = [
+                'type' => 'pdf',
+                'src' => $pd['thumb'] !== '' ? ($prefix . ltrim($pd['thumb'], '/')) : '',
+                'pdfUrl' => $prefix . ltrim($pd['url'], '/'),
+                'name' => $pd['name'],
+            ];
+        }
+
+        $mainImg = htmlspecialchars($galleryItems[0]['src'], ENT_QUOTES, 'UTF-8');
+        $galleryJson = htmlspecialchars(json_encode($galleryItems, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8');
+
+        $controlsHtml = '';
+        $thumbsHtml = '';
+        if (count($galleryItems) > 1) {
+            $tot = count($galleryItems);
+            $controlsHtml = <<<HTML
+              <button type="button" class="prod-gal-btn prod-gal-prev" data-gal-prev aria-label="Предыдущее">‹</button>
+              <button type="button" class="prod-gal-btn prod-gal-next" data-gal-next aria-label="Следующее">›</button>
+              <span class="prod-gal-count" data-gal-count>1 / {$tot}</span>
+              <div class="prod-gal-pdf-bar" data-gal-pdf-bar style="display:none;">
+                <span class="prod-gal-pdf-name" data-gal-pdf-name></span>
+                <a class="prod-gal-pdf-btn" data-gal-pdf-link href="#" target="_blank" rel="noopener">Открыть / скачать PDF ↗</a>
+              </div>
+HTML;
+            $tParts = [];
+            foreach ($galleryItems as $gi => $gItem) {
+                $act = $gi === 0 ? ' is-active' : '';
+                if ($gItem['type'] === 'pdf') {
+                    $tTitle = htmlspecialchars($gItem['name'], ENT_QUOTES, 'UTF-8');
+                    $inner = $gItem['src'] !== ''
+                        ? '<img src="' . htmlspecialchars($gItem['src'], ENT_QUOTES, 'UTF-8') . '" alt="' . $tTitle . '">'
+                        : '<span class="prod-thumb-pdf-fallback">📄</span>';
+                    $tParts[] = "<button type=\"button\" class=\"prod-card-thumb-btn is-pdf{$act}\" data-gal-dot=\"{$gi}\" title=\"{$tTitle}\">{$inner}<span class=\"prod-thumb-pdf-tag\">PDF</span></button>";
+                } else {
+                    $tSrc = htmlspecialchars($gItem['src'], ENT_QUOTES, 'UTF-8');
+                    $tParts[] = "<button type=\"button\" class=\"prod-card-thumb-btn{$act}\" data-gal-dot=\"{$gi}\" title=\"Фото " . ($gi + 1) . "\"><img src=\"{$tSrc}\" alt=\"\"></button>";
+                }
+            }
+            $thumbsHtml = "\n            <div class=\"prod-card-thumbs\">" . implode('', $tParts) . "</div>";
+        }
+
+        $bulletsHtml = '';
+        foreach ($bullets as $b) {
+            $bulletsHtml .= "                <li>" . htmlspecialchars((string)$b, ENT_QUOTES, 'UTF-8') . "</li>\n";
+        }
+
+        $pdfBtnHtml = '';
+        if (!empty($rawPdfs)) {
+            $pHref = htmlspecialchars($prefix . ltrim($rawPdfs[0]['url'], '/'), ENT_QUOTES, 'UTF-8');
+            $pTitle = htmlspecialchars($rawPdfs[0]['name'], ENT_QUOTES, 'UTF-8');
+            $cntSuf = count($rawPdfs) > 1 ? (' (' . count($rawPdfs) . ')') : '';
+            $pdfBtnHtml = "\n                <a href=\"{$pHref}\" target=\"_blank\" rel=\"noopener\" class=\"btn-card-pdf\" title=\"{$pTitle}\">{$pdfLabel}{$cntSuf}</a>";
+        }
+
+        $waText = rawurlencode(($isKz ? 'Сәлеметсіз бе, ' : 'Здравствуйте, интересует ') . ($p['name'] ?? '') . ($isKz ? ' бойынша баға мен TDS сұраймын' : ' для ЦОД'));
+        $out .= <<<HTML
+          <article class="dc-prod-card">
+            <div class="dc-prod-visual" style="position:relative;" data-gallery="{$galleryJson}" data-gallery-idx="0" data-gallery-title="{$name}">
+              <img class="product-card-thumb" src="{$mainImg}" alt="{$name}" data-gallery-open title="Нажмите для увеличения">
+{$controlsHtml}
+            </div>{$thumbsHtml}
+            <div class="dc-prod-body">
+              <span class="{$typeClass}">{$badge}</span>
+              <h3>{$name}</h3>
+              <p class="dc-prod-sub">{$sub}</p>
+              <ul class="dc-prod-list">
+{$bulletsHtml}              </ul>
+              <div class="dc-prod-actions">
+                <a href="https://wa.me/77075236525?text={$waText}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">{$askLabel}</a>{$pdfBtnHtml}
+              </div>
+            </div>
+          </article>
+
+HTML;
+    }
+    return $out;
+}
+
+function lopal_build_datacenter_pages(): bool {
+    $all = lopal_read_json('datacenter');
+    if (empty($all)) return false;
+    $cold = array_values(array_filter($all, fn($x) => ($x['series'] ?? 'cold_plate') !== 'immersion'));
+    $imm = array_values(array_filter($all, fn($x) => ($x['series'] ?? '') === 'immersion'));
+
+    $ok = false;
+    foreach ([['datacenter.html', false], ['kz/datacenter.html', true]] as [$rel, $isKz]) {
+        $path = LOPAL_ROOT_DIR . '/' . $rel;
+        if (!file_exists($path)) continue;
+        $raw = file_get_contents($path);
+        $coldHtml = lopal_render_dc_cards_html($cold, $isKz);
+        $immHtml = lopal_render_dc_cards_html($imm, $isKz);
+
+        $pCold = '/(<!-- DC_COLDPLATE_START -->)([\s\S]*?)(<!-- DC_COLDPLATE_END -->)/';
+        $pImm = '/(<!-- DC_IMMERSION_START -->)([\s\S]*?)(<!-- DC_IMMERSION_END -->)/';
+        if (preg_match($pCold, $raw)) {
+            $raw = preg_replace_callback($pCold, fn($m) => $m[1] . $coldHtml . "        " . $m[3], $raw, 1);
+        }
+        if (preg_match($pImm, $raw)) {
+            $raw = preg_replace_callback($pImm, fn($m) => $m[1] . $immHtml . "        " . $m[3], $raw, 1);
+        }
+        $raw = preg_replace('/styles\.css\?v=\d+/', 'styles.css?v=37', $raw);
+        $raw = preg_replace('/main\.js\?v=\d+/', 'main.js?v=27', $raw);
+        if (file_put_contents($path, $raw, LOCK_EX) !== false) $ok = true;
+    }
+    return $ok;
+}
+
 /**
  * Обновление точек продаж (DEALERS_DATA в js/main.js и карточек в service-points.html)
  */

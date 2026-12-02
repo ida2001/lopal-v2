@@ -1090,7 +1090,7 @@
         if (prev) {
           e.preventDefault();
           e.stopPropagation();
-          var cardP = prev.closest('.product-card');
+          var cardP = prev.closest('.product-card, .dc-prod-card');
           var boxP = cardP && cardP.querySelector('[data-gallery]');
           if (cardP && boxP) updateCardGallery(cardP, parseInt(boxP.getAttribute('data-gallery-idx') || '0', 10) - 1);
           return;
@@ -1099,7 +1099,7 @@
         if (next) {
           e.preventDefault();
           e.stopPropagation();
-          var cardN = next.closest('.product-card');
+          var cardN = next.closest('.product-card, .dc-prod-card');
           var boxN = cardN && cardN.querySelector('[data-gallery]');
           if (cardN && boxN) updateCardGallery(cardN, parseInt(boxN.getAttribute('data-gallery-idx') || '0', 10) + 1);
           return;
@@ -1108,7 +1108,7 @@
         if (dot) {
           e.preventDefault();
           e.stopPropagation();
-          var cardD = dot.closest('.product-card');
+          var cardD = dot.closest('.product-card, .dc-prod-card');
           if (cardD) updateCardGallery(cardD, parseInt(dot.getAttribute('data-gal-dot') || '0', 10));
           return;
         }
