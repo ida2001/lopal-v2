@@ -30,6 +30,79 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['login_action'])) {
 
 $isLogged = !empty($_SESSION['lopal_admin_logged']);
 
+// AJAX-загрузка нескольких фото товара и PDF-документа (до 15 МБ)
+if ($isLogged && $_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_GET['ajax_upload'])) {
+    header('Content-Type: application/json; charset=UTF-8');
+    $kind = $_GET['ajax_upload'];
+
+    if ($kind === 'product_images') {
+        $destDir = LOPAL_ROOT_DIR . '/assets/products_2026';
+        if (!is_dir($destDir)) @mkdir($destDir, 0755, true);
+        $uploaded = [];
+        $errors = [];
+        $files = $_FILES['files'] ?? null;
+        if ($files && is_array($files['name'])) {
+            $count = count($files['name']);
+            for ($i = 0; $i < $count; $i++) {
+                if (($files['error'][$i] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+                    $errors[] = ($files['name'][$i] ?? 'file') . ': ошибка загрузки';
+                    continue;
+                }
+                if (($files['size'][$i] ?? 0) > 15 * 1024 * 1024) {
+                    $errors[] = ($files['name'][$i] ?? 'file') . ': превышает 15 МБ';
+                    continue;
+                }
+                $ext = strtolower(pathinfo($files['name'][$i], PATHINFO_EXTENSION));
+                if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp'])) {
+                    $errors[] = ($files['name'][$i] ?? 'file') . ': допустимы только JPG, PNG, WEBP';
+                    continue;
+                }
+                $safeName = 'cms_' . date('Ymd_His') . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
+                $destRel = 'assets/products_2026/' . $safeName;
+                if (@move_uploaded_file($files['tmp_name'][$i], LOPAL_ROOT_DIR . '/' . $destRel)) {
+                    $uploaded[] = $destRel;
+                } else {
+                    $errors[] = ($files['name'][$i] ?? 'file') . ': не удалось сохранить файл';
+                }
+            }
+        }
+        echo json_encode(['ok' => count($uploaded) > 0, 'urls' => $uploaded, 'errors' => $errors], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    if ($kind === 'product_pdf') {
+        $f = $_FILES['pdf_file'] ?? null;
+        if (!$f || ($f['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+            echo json_encode(['ok' => false, 'error' => 'Файл не загружен'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+        if (($f['size'] ?? 0) > 15 * 1024 * 1024) {
+            echo json_encode(['ok' => false, 'error' => 'Размер PDF превышает 15 МБ'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+        $origName = basename($f['name'] ?? 'document.pdf');
+        $ext = strtolower(pathinfo($origName, PATHINFO_EXTENSION));
+        $head = @file_get_contents($f['tmp_name'], false, null, 0, 5);
+        if ($ext !== 'pdf' || strncmp((string)$head, '%PDF-', 5) !== 0) {
+            echo json_encode(['ok' => false, 'error' => 'Допустимы только корректные файлы формата .pdf'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+        $docsDir = LOPAL_ROOT_DIR . '/assets/docs';
+        if (!is_dir($docsDir)) @mkdir($docsDir, 0755, true);
+        $safeName = 'doc_' . date('Ymd_His') . '_' . bin2hex(random_bytes(4)) . '.pdf';
+        $destRel = 'assets/docs/' . $safeName;
+        if (@move_uploaded_file($f['tmp_name'], LOPAL_ROOT_DIR . '/' . $destRel)) {
+            echo json_encode(['ok' => true, 'url' => $destRel, 'name' => $origName], JSON_UNESCAPED_UNICODE);
+        } else {
+            echo json_encode(['ok' => false, 'error' => 'Не удалось сохранить PDF на сервере'], JSON_UNESCAPED_UNICODE);
+        }
+        exit;
+    }
+
+    echo json_encode(['ok' => false, 'error' => 'Unknown upload type'], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
 // Обработка загрузки изображений (для новостей и товаров)
 function lopal_handle_image_upload(string $fieldName, string $defaultPath): string {
     if (!empty($_FILES[$fieldName]['name']) && $_FILES[$fieldName]['error'] === UPLOAD_ERR_OK) {
@@ -114,7 +187,28 @@ if ($isLogged && $_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST['cms_act
             'commercial' => 'Коммерческий транспорт',
             'fluids' => 'Трансмиссия & Техжидкости'
         ];
-        $imgPath = lopal_handle_image_upload('image_file', trim($_POST['image'] ?? 'assets/products/lopal-1-advance-esf-fe-plus-0w20.jpg'));
+        $imagesArr = [];
+        if (!empty($_POST['images_json'])) {
+            $decoded = json_decode($_POST['images_json'], true);
+            if (is_array($decoded)) {
+                foreach ($decoded as $u) {
+                    $u = trim((string)$u);
+                    if ($u !== '') $imagesArr[] = $u;
+                }
+            }
+        }
+        $fallbackImg = trim($_POST['image'] ?? '');
+        $uploadedSingle = lopal_handle_image_upload('image_file', '');
+        if ($uploadedSingle !== '') {
+            array_unshift($imagesArr, $uploadedSingle);
+        }
+        $imagesArr = array_values(array_unique($imagesArr));
+        if (empty($imagesArr)) {
+            $imagesArr = [$fallbackImg !== '' ? $fallbackImg : 'assets/products/lopal-1-advance-esf-fe-plus-0w20.jpg'];
+        }
+        $imgPath = $imagesArr[0];
+        $pdfUrl = trim($_POST['pdf_url'] ?? '');
+        $pdfName = trim($_POST['pdf_name'] ?? '');
         $specsArr = array_values(array_filter(array_map('trim', explode(',', $_POST['specs'] ?? ''))));
         if (empty($specsArr)) $specsArr = ['Оригинальная продукция LOPAL'];
 
@@ -126,6 +220,9 @@ if ($isLogged && $_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST['cms_act
             'category_title' => $catTitles[$cat] ?? 'Продукция LOPAL',
             'name' => trim($_POST['name'] ?? ''),
             'image' => $imgPath,
+            'images' => $imagesArr,
+            'pdf_url' => $pdfUrl,
+            'pdf_name' => $pdfName,
             'badges' => [['class' => ($cat === 'nev' ? 'badge-nev' : 'badge-sq'), 'text' => $badgeText]],
             'specs' => $specsArr,
             'description' => trim($_POST['description'] ?? ''),
@@ -475,18 +572,51 @@ if ($activeTab === 'mcp') {
               <input type="text" name="specs" id="prod_specs" placeholder="API SQ, ILSAC GF-7A, ACEA C3, MB 229.52">
             </div>
             <div>
-              <label>Фото канистры (загрузить ИЛИ указать путь)</label>
-              <div style="display:flex;gap:8px;">
-                <input type="text" name="image" id="prod_image" value="assets/products/lopal-1-advance-esf-fe-plus-0w20.jpg" style="margin-bottom:0;">
-                <input type="file" name="image_file" accept="image/*" style="max-width:220px;">
-              </div>
+              <label>Ссылка на детальную страницу</label>
+              <input type="text" name="detail_url" id="prod_url" value="products.html">
             </div>
           </div>
+
+          <!-- Блок мультизагрузки фото товара -->
+          <div style="margin:12px 0;padding:16px;background:#F8FAFC;border:1px solid var(--border);border-radius:12px;">
+            <label style="margin-bottom:8px;">📷 Фотографии товара (можно загружать пачкой или по одному)</label>
+            <input type="hidden" name="image" id="prod_image" value="assets/products/lopal-1-advance-esf-fe-plus-0w20.jpg">
+            <input type="hidden" name="images_json" id="prod_images_json" value="[]">
+            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+              <input type="file" id="prod_images_input" multiple accept="image/jpeg,image/png,image/webp" style="display:none;" onchange="uploadProductImages(this)">
+              <button type="button" class="btn btn-outline" onclick="document.getElementById('prod_images_input').click()">➕ Загрузить фото (JPG/PNG/WEBP)</button>
+              <input type="text" id="prod_manual_img_url" placeholder="Или вставьте путь assets/products/..." style="flex:1;min-width:200px;margin-bottom:0;">
+              <button type="button" class="btn btn-outline" onclick="addManualProductImage()">Добавить путь</button>
+              <span id="prod_img_status" style="font-size:12.5px;color:var(--muted);"></span>
+            </div>
+            <div id="prod_images_strip" style="display:flex;flex-wrap:wrap;gap:10px;margin-top:12px;"></div>
+            <div style="font-size:11.5px;color:var(--muted);margin-top:6px;">Первое фото автоматически становится главным (<code>image</code>) и отображается первым в каталоге.</div>
+          </div>
+
+          <!-- Блок загрузки PDF-документа (TDS / сертификат / паспорт качества) -->
+          <div style="margin:12px 0;padding:16px;background:#F8FAFC;border:1px solid var(--border);border-radius:12px;">
+            <label style="margin-bottom:8px;">📄 PDF-документ товара (TDS / сертификат / паспорт качества, до 15 МБ)</label>
+            <input type="hidden" name="pdf_url" id="prod_pdf_url" value="">
+            <input type="hidden" name="pdf_name" id="prod_pdf_name" value="">
+            <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
+              <input type="file" id="prod_pdf_input" accept="application/pdf,.pdf" style="display:none;" onchange="uploadProductPdf(this)">
+              <button type="button" class="btn btn-outline" onclick="document.getElementById('prod_pdf_input').click()">📎 Загрузить PDF (до 15 МБ)</button>
+              <span id="prod_pdf_status" style="font-size:12.5px;color:var(--muted);"></span>
+            </div>
+            <div id="prod_pdf_preview" style="display:none;margin-top:10px;padding:10px 14px;background:#FFFFFF;border:1px solid #CBD5E1;border-radius:10px;align-items:center;gap:12px;flex-wrap:wrap;">
+              <span style="font-size:18px;">📄</span>
+              <strong id="prod_pdf_label" style="font-size:13.5px;color:#0F172A;flex:1;word-break:break-all;"></strong>
+              <a id="prod_pdf_open" href="#" target="_blank" rel="noopener" class="btn btn-outline" style="padding:5px 12px;font-size:12.5px;">Открыть ↗</a>
+              <button type="button" class="btn btn-danger" style="padding:5px 12px;font-size:12.5px;" onclick="removeProductPdf()">Удалить</button>
+            </div>
+          </div>
+
           <label style="margin-top:10px;">Описание продукта *</label>
           <textarea name="description" id="prod_desc" required></textarea>
-          <label>Ссылка на детальную страницу</label>
-          <input type="text" name="detail_url" id="prod_url" value="products.html">
-          <button type="submit" class="btn btn-green">💾 Сохранить продукт в каталоге</button>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+            <button type="submit" class="btn btn-green">💾 Сохранить продукт в каталоге</button>
+            <button type="button" class="btn btn-outline" onclick="resetProductForm()">Очистить форму</button>
+          </div>
         </form>
       </div>
 
@@ -500,6 +630,13 @@ if ($activeTab === 'mcp') {
               <div style="font-size:16px;font-weight:700;margin:3px 0;"><?= htmlspecialchars($p['name'] ?? '') ?></div>
               <div style="font-size:12.5px;color:var(--muted);margin-bottom:4px;"><?= htmlspecialchars(implode(' · ', $p['specs'] ?? [])) ?></div>
               <div style="font-size:13px;color:#475569;"><?= htmlspecialchars($p['description'] ?? '') ?></div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">
+                <?php $imgCnt = !empty($p['images']) && is_array($p['images']) ? count($p['images']) : (!empty($p['image']) ? 1 : 0); ?>
+                <span style="font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:99px;background:#F1F5F9;color:#334155;">📷 <?= $imgCnt ?> фото</span>
+                <?php if (!empty($p['pdf_url'])): ?>
+                  <a href="../<?= htmlspecialchars($p['pdf_url']) ?>" target="_blank" rel="noopener" style="font-size:11.5px;font-weight:700;padding:2px 9px;border-radius:99px;background:#ECFDF5;color:#047857;border:1px solid #A7F3D0;text-decoration:none;">📄 <?= htmlspecialchars($p['pdf_name'] ?: basename($p['pdf_url'])) ?> ↗</a>
+                <?php endif; ?>
+              </div>
             </div>
             <div style="display:flex;gap:8px;">
               <button type="button" class="btn btn-outline" onclick='editProduct(<?= json_encode($p, JSON_HEX_APOS | JSON_HEX_QUOT) ?>)'>✏️ Изменить</button>
@@ -1405,16 +1542,164 @@ if ($activeTab === 'mcp') {
     document.getElementById('news_summary').value = '';
     document.getElementById('news_content').value = '';
   }
+  let currentProductImages = [];
+
+  function renderProductImagesStrip() {
+    const strip = document.getElementById('prod_images_strip');
+    const jsonInput = document.getElementById('prod_images_json');
+    const mainInput = document.getElementById('prod_image');
+    if (!strip) return;
+    jsonInput.value = JSON.stringify(currentProductImages);
+    mainInput.value = currentProductImages[0] || '';
+    if (!currentProductImages.length) {
+      strip.innerHTML = '<span style="font-size:12.5px;color:#64748B;">Фотографии пока не добавлены.</span>';
+      return;
+    }
+    strip.innerHTML = currentProductImages.map((url, idx) => `
+      <div style="width:128px;background:#FFF;border:${idx === 0 ? '2px solid #00843D' : '1px solid #CBD5E1'};border-radius:10px;padding:6px;display:flex;flex-direction:column;gap:5px;position:relative;">
+        ${idx === 0 ? '<span style="position:absolute;top:6px;left:6px;background:#00843D;color:#FFF;font-size:10px;font-weight:800;padding:2px 6px;border-radius:99px;">Главное</span>' : ''}
+        <img src="../${url}" alt="" style="width:100%;height:84px;object-fit:contain;border-radius:6px;background:#F8FAFC;">
+        <div style="display:flex;gap:4px;">
+          ${idx > 0 ? `<button type="button" onclick="makeMainProductImage(${idx})" title="Сделать главным" style="flex:1;font-size:10.5px;font-weight:700;padding:4px 5px;border:1px solid #CBD5E1;border-radius:6px;background:#F8FAFC;cursor:pointer;">★ Главным</button>` : '<span style="flex:1;font-size:10.5px;color:#00843D;font-weight:700;text-align:center;padding:4px 0;">#1 Основное</span>'}
+          <button type="button" onclick="removeProductImage(${idx})" title="Удалить фото" style="font-size:11px;font-weight:700;padding:4px 7px;border:1px solid #FECACA;border-radius:6px;background:#FEF2F2;color:#DC2626;cursor:pointer;">✕</button>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  function makeMainProductImage(idx) {
+    if (idx <= 0 || idx >= currentProductImages.length) return;
+    const [picked] = currentProductImages.splice(idx, 1);
+    currentProductImages.unshift(picked);
+    renderProductImagesStrip();
+  }
+
+  function removeProductImage(idx) {
+    currentProductImages.splice(idx, 1);
+    renderProductImagesStrip();
+  }
+
+  function addManualProductImage() {
+    const inp = document.getElementById('prod_manual_img_url');
+    const val = (inp.value || '').trim();
+    if (!val) return;
+    if (!currentProductImages.includes(val)) currentProductImages.push(val);
+    inp.value = '';
+    renderProductImagesStrip();
+  }
+
+  async function uploadProductImages(input) {
+    if (!input.files || !input.files.length) return;
+    const status = document.getElementById('prod_img_status');
+    status.textContent = '⏳ Загрузка фото...';
+    const fd = new FormData();
+    for (const f of input.files) fd.append('files[]', f);
+    try {
+      const res = await fetch('?ajax_upload=product_images', { method: 'POST', body: fd });
+      const data = await res.json();
+      if (data.urls && data.urls.length) {
+        data.urls.forEach(u => { if (!currentProductImages.includes(u)) currentProductImages.push(u); });
+        renderProductImagesStrip();
+        status.textContent = '✅ Загружено: ' + data.urls.length;
+      } else {
+        status.textContent = '⚠️ ' + ((data.errors && data.errors.join('; ')) || 'Не удалось загрузить');
+      }
+    } catch (e) {
+      status.textContent = '⚠️ Ошибка сети при загрузке';
+    }
+    input.value = '';
+  }
+
+  function renderProductPdfPreview(url, name) {
+    const box = document.getElementById('prod_pdf_preview');
+    const lbl = document.getElementById('prod_pdf_label');
+    const link = document.getElementById('prod_pdf_open');
+    document.getElementById('prod_pdf_url').value = url || '';
+    document.getElementById('prod_pdf_name').value = name || '';
+    if (url) {
+      lbl.textContent = name || url.split('/').pop();
+      link.href = '../' + url;
+      box.style.display = 'flex';
+    } else {
+      box.style.display = 'none';
+    }
+  }
+
+  function removeProductPdf() {
+    renderProductPdfPreview('', '');
+    document.getElementById('prod_pdf_status').textContent = 'Документ удалён (нажмите «Сохранить»)';
+  }
+
+  async function uploadProductPdf(input) {
+    const f = input.files && input.files[0];
+    if (!f) return;
+    const status = document.getElementById('prod_pdf_status');
+    if (!f.name.toLowerCase().endsWith('.pdf')) {
+      status.textContent = '⚠️ Допустимы только файлы .pdf';
+      input.value = '';
+      return;
+    }
+    if (f.size > 15 * 1024 * 1024) {
+      status.textContent = '⚠️ Размер файла превышает 15 МБ';
+      input.value = '';
+      return;
+    }
+    status.textContent = '⏳ Загрузка PDF...';
+    const fd = new FormData();
+    fd.append('pdf_file', f);
+    try {
+      const res = await fetch('?ajax_upload=product_pdf', { method: 'POST', body: fd });
+      const data = await res.json();
+      if (data.ok) {
+        renderProductPdfPreview(data.url, data.name);
+        status.textContent = '✅ PDF загружен';
+      } else {
+        status.textContent = '⚠️ ' + (data.error || 'Ошибка загрузки PDF');
+      }
+    } catch (e) {
+      status.textContent = '⚠️ Ошибка сети при загрузке PDF';
+    }
+    input.value = '';
+  }
+
+  function resetProductForm() {
+    document.getElementById('prod_id').value = '';
+    document.getElementById('prod_name').value = '';
+    document.getElementById('prod_category').value = 'passengers';
+    document.getElementById('prod_badge').value = 'API SQ';
+    document.getElementById('prod_specs').value = '';
+    document.getElementById('prod_desc').value = '';
+    document.getElementById('prod_url').value = 'products.html';
+    currentProductImages = [];
+    renderProductImagesStrip();
+    renderProductPdfPreview('', '');
+    document.getElementById('prod_img_status').textContent = '';
+    document.getElementById('prod_pdf_status').textContent = '';
+  }
+
   function editProduct(p) {
     document.getElementById('prod_id').value = p.id || '';
     document.getElementById('prod_name').value = p.name || '';
     document.getElementById('prod_category').value = p.category || 'passengers';
     document.getElementById('prod_badge').value = (p.badges && p.badges[0]) ? p.badges[0].text : 'API SQ';
     document.getElementById('prod_specs').value = (p.specs || []).join(', ');
-    document.getElementById('prod_image').value = p.image || '';
     document.getElementById('prod_desc').value = p.description || '';
     document.getElementById('prod_url').value = p.detail_url || 'products.html';
+    if (Array.isArray(p.images) && p.images.length) {
+      currentProductImages = [...p.images];
+    } else if (p.image) {
+      currentProductImages = [p.image];
+    } else {
+      currentProductImages = [];
+    }
+    renderProductImagesStrip();
+    renderProductPdfPreview(p.pdf_url || '', p.pdf_name || '');
+    document.getElementById('prod_img_status').textContent = '';
+    document.getElementById('prod_pdf_status').textContent = '';
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+  if (document.getElementById('prod_images_strip')) {
+    renderProductImagesStrip();
   }
   // =================== Интерактивная карта выбора точки дилера (Leaflet) ===================
   let dealerMap = null;

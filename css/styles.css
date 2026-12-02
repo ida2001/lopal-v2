@@ -2854,3 +2854,222 @@ html[lang="kk"] .site-nav a {
     grid-template-columns: 1fr;
   }
 }
+
+/* ============================================================
+   Галерея фото на карточках товаров (Вариант А) + Кнопка PDF + Лайтбокс
+   ============================================================ */
+.product-card-top {
+  position: relative;
+}
+.product-card-thumb[data-gallery-open] {
+  cursor: zoom-in;
+}
+.prod-gal-btn {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  background: rgba(255, 255, 255, 0.92);
+  color: #0F172A;
+  font-size: 18px;
+  line-height: 1;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 4;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12);
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.prod-gal-btn:hover {
+  background: #00843D;
+  color: #FFFFFF;
+  border-color: #00843D;
+}
+.prod-gal-prev { left: 8px; }
+.prod-gal-next { right: 8px; }
+.prod-gal-count {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  background: rgba(15, 23, 42, 0.72);
+  color: #FFFFFF;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 99px;
+  z-index: 4;
+  pointer-events: none;
+}
+.prod-gal-dots {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 5px;
+  z-index: 4;
+}
+.prod-gal-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: none;
+  padding: 0;
+  background: rgba(15, 23, 42, 0.25);
+  cursor: pointer;
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+.prod-gal-dot.is-active {
+  background: #00843D;
+  transform: scale(1.25);
+}
+.btn-card-pdf {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #047857;
+  background: #ECFDF5;
+  border: 1px solid #A7F3D0;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.btn-card-pdf:hover {
+  background: #00843D;
+  color: #FFFFFF;
+  border-color: #00843D;
+}
+
+/* Модальный лайтбокс галереи товара */
+.lopal-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+.lopal-lightbox.is-open {
+  display: flex;
+}
+.lopal-lb-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(8, 14, 26, 0.82);
+  backdrop-filter: blur(4px);
+}
+.lopal-lb-dialog {
+  position: relative;
+  z-index: 2;
+  background: #FFFFFF;
+  border-radius: 18px;
+  width: min(860px, 100%);
+  max-height: 92vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
+}
+.lopal-lb-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid #E2E8F0;
+}
+.lopal-lb-title {
+  font-size: 15px;
+  font-weight: 800;
+  color: #0F172A;
+  flex: 1;
+}
+.lopal-lb-counter {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #64748B;
+}
+.lopal-lb-close {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid #CBD5E1;
+  background: #F8FAFC;
+  color: #0F172A;
+  font-size: 16px;
+  cursor: pointer;
+}
+.lopal-lb-stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #F8FAFC;
+  padding: 20px 56px;
+  min-height: 320px;
+  max-height: 66vh;
+}
+.lopal-lb-stage img {
+  max-width: 100%;
+  max-height: 60vh;
+  object-fit: contain;
+  border-radius: 10px;
+}
+.lopal-lb-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid #CBD5E1;
+  background: #FFFFFF;
+  color: #0F172A;
+  font-size: 24px;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.14);
+}
+.lopal-lb-nav:hover {
+  background: #00843D;
+  color: #FFFFFF;
+  border-color: #00843D;
+}
+.lopal-lb-prev { left: 12px; }
+.lopal-lb-next { right: 12px; }
+.lopal-lb-thumbs {
+  display: flex;
+  gap: 8px;
+  padding: 12px 18px;
+  overflow-x: auto;
+  justify-content: center;
+  border-top: 1px solid #E2E8F0;
+  background: #FFFFFF;
+}
+.lopal-lb-thumb {
+  width: 62px;
+  height: 62px;
+  padding: 4px;
+  border-radius: 8px;
+  border: 2px solid #E2E8F0;
+  background: #F8FAFC;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.lopal-lb-thumb.is-active {
+  border-color: #00843D;
+}
+.lopal-lb-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}

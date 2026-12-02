@@ -356,22 +356,65 @@ HTML;
 /**
  * Пересборка каталога товаров в products.html (с сохранением всей верстки страницы)
  */
-function lopal_build_products_page(): bool {
-    $products = lopal_read_json('products');
-    $prodFile = LOPAL_ROOT_DIR . '/products.html';
-    if (!file_exists($prodFile) || empty($products)) {
-        return false;
-    }
+function lopal_render_product_cards_html(array $products, bool $isKz = false): string {
+    $prefix = $isKz ? '../' : '';
+    $buyLabel = $isKz ? 'Қайдан сатып алу' : 'Где купить';
+    $defaultDetailBtn = $isKz ? 'Толығырақ →' : 'Подробное описание →';
+    $pdfLabel = $isKz ? '📄 PDF' : '📄 PDF';
+    $catMapKz = [
+        'passengers' => 'Жеңіл автокөліктер',
+        'nev' => 'Электрокарлар мен гибридтер (NEV)',
+        'commercial' => 'Коммерциялық көлік',
+        'fluids' => 'Трансмиссия және техсұйықтықтар',
+    ];
 
     $cardsHtml = "\n";
     foreach ($products as $idx => $p) {
         $cat = htmlspecialchars($p['category'] ?? 'passengers', ENT_QUOTES, 'UTF-8');
-        $catTitle = htmlspecialchars($p['category_title'] ?? 'Легковые автомобили', ENT_QUOTES, 'UTF-8');
+        $rawCatTitle = $isKz ? ($catMapKz[$p['category'] ?? 'passengers'] ?? ($p['category_title'] ?? '')) : ($p['category_title'] ?? 'Легковые автомобили');
+        $catTitle = htmlspecialchars($rawCatTitle, ENT_QUOTES, 'UTF-8');
         $name = htmlspecialchars($p['name'] ?? '', ENT_QUOTES, 'UTF-8');
-        $img = htmlspecialchars($p['image'] ?? 'assets/products/lopal-1-advance-esf-fe-plus-0w20.jpg', ENT_QUOTES, 'UTF-8');
+
+        $rawImages = [];
+        if (!empty($p['images']) && is_array($p['images'])) {
+            foreach ($p['images'] as $im) {
+                $im = trim((string)$im);
+                if ($im !== '') $rawImages[] = $prefix . ltrim($im, '/');
+            }
+        }
+        if (empty($rawImages)) {
+            $fallback = trim((string)($p['image'] ?? 'assets/products/lopal-1-advance-esf-fe-plus-0w20.jpg'));
+            $rawImages[] = $prefix . ltrim($fallback, '/');
+        }
+        $mainImg = htmlspecialchars($rawImages[0], ENT_QUOTES, 'UTF-8');
+        $galleryJson = htmlspecialchars(json_encode($rawImages, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8');
+
+        $galleryControlsHtml = '';
+        if (count($rawImages) > 1) {
+            $dots = '';
+            foreach ($rawImages as $di => $_) {
+                $act = $di === 0 ? ' is-active' : '';
+                $dots .= "<button type=\"button\" class=\"prod-gal-dot{$act}\" data-gal-dot=\"{$di}\" aria-label=\"Фото " . ($di + 1) . "\"></button>";
+            }
+            $totalCnt = count($rawImages);
+            $galleryControlsHtml = <<<HTML
+              <button type="button" class="prod-gal-btn prod-gal-prev" data-gal-prev aria-label="Предыдущее фото">‹</button>
+              <button type="button" class="prod-gal-btn prod-gal-next" data-gal-next aria-label="Следующее фото">›</button>
+              <span class="prod-gal-count" data-gal-count>1 / {$totalCnt}</span>
+              <div class="prod-gal-dots">{$dots}</div>
+HTML;
+        }
+
         $desc = htmlspecialchars($p['description'] ?? '', ENT_QUOTES, 'UTF-8');
         $detailUrl = htmlspecialchars($p['detail_url'] ?? 'products.html', ENT_QUOTES, 'UTF-8');
-        $detailBtn = htmlspecialchars($p['detail_btn_text'] ?? 'Подробное описание →', ENT_QUOTES, 'UTF-8');
+        $detailBtn = htmlspecialchars($isKz ? $defaultDetailBtn : ($p['detail_btn_text'] ?? $defaultDetailBtn), ENT_QUOTES, 'UTF-8');
+
+        $pdfBtnHtml = '';
+        if (!empty($p['pdf_url'])) {
+            $pdfHref = htmlspecialchars($prefix . ltrim((string)$p['pdf_url'], '/'), ENT_QUOTES, 'UTF-8');
+            $pdfTitle = htmlspecialchars((string)($p['pdf_name'] ?: basename((string)$p['pdf_url'])), ENT_QUOTES, 'UTF-8');
+            $pdfBtnHtml = "\n                <a class=\"btn-card-pdf\" href=\"{$pdfHref}\" target=\"_blank\" rel=\"noopener\" title=\"{$pdfTitle}\">{$pdfLabel}</a>";
+        }
 
         $badgesHtml = '';
         if (!empty($p['badges']) && is_array($p['badges'])) {
@@ -394,10 +437,11 @@ function lopal_build_products_page(): bool {
         $cardsHtml .= <<<HTML
           <!-- {$num}. {$name} -->
           <article class="product-card" data-category="{$cat}">
-            <div class="product-card-top">
+            <div class="product-card-top" data-gallery="{$galleryJson}" data-gallery-idx="0" data-gallery-title="{$name}">
               <div class="product-badges">
 {$badgesHtml}              </div>
-              <img class="product-card-thumb" src="{$img}" alt="{$name}">
+              <img class="product-card-thumb" src="{$mainImg}" alt="{$name}" data-gallery-open title="Нажмите для увеличения">
+{$galleryControlsHtml}
             </div>
             <div class="product-card-body">
               <div class="product-category-title">{$catTitle}</div>
@@ -408,24 +452,52 @@ function lopal_build_products_page(): bool {
                 {$desc}
               </p>
               <div class="product-card-footer">
-                <a class="btn-card-details" href="{$detailUrl}">{$detailBtn}</a>
-                <a class="btn-card-order" href="service-points.html" data-open-dealers>Где купить</a>
+                <a class="btn-card-details" href="{$detailUrl}">{$detailBtn}</a>{$pdfBtnHtml}
+                <a class="btn-card-order" href="service-points.html" data-open-dealers>{$buyLabel}</a>
               </div>
             </div>
           </article>
 
 HTML;
     }
+    return $cardsHtml;
+}
 
-    $raw = file_get_contents($prodFile);
-    $pattern = '/(<div class="products-grid" id="productsContainer">)([\s\S]*?)(<\/div>\s*<div id="productsEmptyState")/';
-    if (preg_match($pattern, $raw)) {
-        $updated = preg_replace_callback($pattern, function($m) use ($cardsHtml) {
-            return $m[1] . $cardsHtml . "        " . $m[3];
-        }, $raw, 1);
-        return file_put_contents($prodFile, $updated, LOCK_EX) !== false;
+function lopal_build_products_page(): bool {
+    $products = lopal_read_json('products');
+    if (empty($products)) {
+        return false;
     }
-    return false;
+    $ok = false;
+    $pattern = '/(<div class="products-grid" id="productsContainer">)([\s\S]*?)(<\/div>\s*<div id="productsEmptyState")/';
+
+    // 1. RU products.html
+    $prodFile = LOPAL_ROOT_DIR . '/products.html';
+    if (file_exists($prodFile)) {
+        $raw = file_get_contents($prodFile);
+        $cardsRu = lopal_render_product_cards_html($products, false);
+        if (preg_match($pattern, $raw)) {
+            $updated = preg_replace_callback($pattern, function($m) use ($cardsRu) {
+                return $m[1] . $cardsRu . "        " . $m[3];
+            }, $raw, 1);
+            $ok = file_put_contents($prodFile, $updated, LOCK_EX) !== false;
+        }
+    }
+
+    // 2. KZ kz/products.html
+    $prodFileKz = LOPAL_ROOT_DIR . '/kz/products.html';
+    if (file_exists($prodFileKz)) {
+        $rawKz = file_get_contents($prodFileKz);
+        $cardsKz = lopal_render_product_cards_html($products, true);
+        if (preg_match($pattern, $rawKz)) {
+            $updatedKz = preg_replace_callback($pattern, function($m) use ($cardsKz) {
+                return $m[1] . $cardsKz . "        " . $m[3];
+            }, $rawKz, 1);
+            file_put_contents($prodFileKz, $updatedKz, LOCK_EX);
+        }
+    }
+
+    return $ok;
 }
 
 /**

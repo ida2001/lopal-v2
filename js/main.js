@@ -910,5 +910,137 @@
       }
     })();
 
+    /* ------------------------------------------------------------
+       10. Галерея фото на карточках товаров (Вариант А: листалка + лайтбокс)
+       ------------------------------------------------------------ */
+    (function initProductGalleries() {
+      var lb = null;
+      var lbImgs = [];
+      var lbIdx = 0;
+
+      function ensureLightbox() {
+        if (lb) return lb;
+        lb = document.createElement('div');
+        lb.className = 'lopal-lightbox';
+        lb.innerHTML =
+          '<div class="lopal-lb-backdrop" data-lb-close></div>' +
+          '<div class="lopal-lb-dialog" role="dialog" aria-modal="true">' +
+            '<div class="lopal-lb-header">' +
+              '<span class="lopal-lb-title" id="lopalLbTitle"></span>' +
+              '<span class="lopal-lb-counter" id="lopalLbCounter"></span>' +
+              '<button type="button" class="lopal-lb-close" data-lb-close aria-label="Закрыть">✕</button>' +
+            '</div>' +
+            '<div class="lopal-lb-stage">' +
+              '<button type="button" class="lopal-lb-nav lopal-lb-prev" id="lopalLbPrev" aria-label="Предыдущее">‹</button>' +
+              '<img id="lopalLbImg" src="" alt="">' +
+              '<button type="button" class="lopal-lb-nav lopal-lb-next" id="lopalLbNext" aria-label="Следующее">›</button>' +
+            '</div>' +
+            '<div class="lopal-lb-thumbs" id="lopalLbThumbs"></div>' +
+          '</div>';
+        document.body.appendChild(lb);
+
+        lb.addEventListener('click', function (e) {
+          if (e.target.hasAttribute('data-lb-close')) closeLightbox();
+        });
+        document.getElementById('lopalLbPrev').addEventListener('click', function () { setLbIndex(lbIdx - 1); });
+        document.getElementById('lopalLbNext').addEventListener('click', function () { setLbIndex(lbIdx + 1); });
+        document.addEventListener('keydown', function (e) {
+          if (!lb || !lb.classList.contains('is-open')) return;
+          if (e.key === 'Escape') closeLightbox();
+          else if (e.key === 'ArrowLeft') setLbIndex(lbIdx - 1);
+          else if (e.key === 'ArrowRight') setLbIndex(lbIdx + 1);
+        });
+        return lb;
+      }
+
+      function setLbIndex(idx) {
+        if (!lbImgs.length) return;
+        lbIdx = (idx + lbImgs.length) % lbImgs.length;
+        document.getElementById('lopalLbImg').src = lbImgs[lbIdx];
+        document.getElementById('lopalLbCounter').textContent = lbImgs.length > 1 ? ((lbIdx + 1) + ' / ' + lbImgs.length) : '';
+        document.getElementById('lopalLbPrev').style.display = lbImgs.length > 1 ? '' : 'none';
+        document.getElementById('lopalLbNext').style.display = lbImgs.length > 1 ? '' : 'none';
+        var thumbs = document.getElementById('lopalLbThumbs');
+        if (lbImgs.length > 1) {
+          thumbs.style.display = 'flex';
+          thumbs.innerHTML = lbImgs.map(function (src, i) {
+            return '<button type="button" class="lopal-lb-thumb' + (i === lbIdx ? ' is-active' : '') + '" data-lb-thumb="' + i + '"><img src="' + src + '" alt=""></button>';
+          }).join('');
+          thumbs.querySelectorAll('[data-lb-thumb]').forEach(function (b) {
+            b.addEventListener('click', function () { setLbIndex(parseInt(b.getAttribute('data-lb-thumb'), 10)); });
+          });
+        } else {
+          thumbs.style.display = 'none';
+        }
+      }
+
+      function openLightbox(imgs, startIdx, title) {
+        ensureLightbox();
+        lbImgs = imgs || [];
+        document.getElementById('lopalLbTitle').textContent = title || '';
+        setLbIndex(startIdx || 0);
+        lb.classList.add('is-open');
+        document.body.style.overflow = 'hidden';
+      }
+
+      function closeLightbox() {
+        if (!lb) return;
+        lb.classList.remove('is-open');
+        document.body.style.overflow = '';
+      }
+
+      function updateCardGallery(box, newIdx) {
+        var imgs = [];
+        try { imgs = JSON.parse(box.getAttribute('data-gallery') || '[]'); } catch (e) {}
+        if (!imgs.length) return;
+        var idx = (newIdx + imgs.length) % imgs.length;
+        box.setAttribute('data-gallery-idx', String(idx));
+        var imgEl = box.querySelector('.product-card-thumb');
+        if (imgEl) imgEl.src = imgs[idx];
+        var cntEl = box.querySelector('[data-gal-count]');
+        if (cntEl) cntEl.textContent = (idx + 1) + ' / ' + imgs.length;
+        box.querySelectorAll('[data-gal-dot]').forEach(function (d, i) {
+          d.classList.toggle('is-active', i === idx);
+        });
+      }
+
+      document.addEventListener('click', function (e) {
+        var prev = e.target.closest('[data-gal-prev]');
+        if (prev) {
+          e.preventDefault();
+          e.stopPropagation();
+          var box = prev.closest('[data-gallery]');
+          if (box) updateCardGallery(box, parseInt(box.getAttribute('data-gallery-idx') || '0', 10) - 1);
+          return;
+        }
+        var next = e.target.closest('[data-gal-next]');
+        if (next) {
+          e.preventDefault();
+          e.stopPropagation();
+          var boxN = next.closest('[data-gallery]');
+          if (boxN) updateCardGallery(boxN, parseInt(boxN.getAttribute('data-gallery-idx') || '0', 10) + 1);
+          return;
+        }
+        var dot = e.target.closest('[data-gal-dot]');
+        if (dot) {
+          e.preventDefault();
+          e.stopPropagation();
+          var boxD = dot.closest('[data-gallery]');
+          if (boxD) updateCardGallery(boxD, parseInt(dot.getAttribute('data-gal-dot') || '0', 10));
+          return;
+        }
+        var thumb = e.target.closest('[data-gallery-open]');
+        if (thumb) {
+          var boxO = thumb.closest('[data-gallery]');
+          if (!boxO) return;
+          var imgs = [];
+          try { imgs = JSON.parse(boxO.getAttribute('data-gallery') || '[]'); } catch (err) {}
+          if (!imgs.length && thumb.src) imgs = [thumb.src];
+          var curIdx = parseInt(boxO.getAttribute('data-gallery-idx') || '0', 10);
+          openLightbox(imgs, curIdx, boxO.getAttribute('data-gallery-title') || thumb.alt || '');
+        }
+      });
+    })();
+
   });
 })();
