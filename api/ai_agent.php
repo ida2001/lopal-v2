@@ -428,7 +428,7 @@ function lopal_get_ai_tools_schema(): array {
                     'properties' => [
                         'id' => ['type' => 'string', 'description' => 'ID товара (латиницей, например lopal-1-new, или существующий id)'],
                         'name' => ['type' => 'string', 'description' => 'Полное название продукта (например: LOPAL 1 Ultra ESF FE 0W-20)'],
-                        'category' => ['type' => 'string', 'enum' => ['passengers', 'nev', 'commercial', 'transmission', 'coolant'], 'description' => 'Категория каталога'],
+                        'category' => ['type' => 'string', 'enum' => ['passengers', 'nev', 'commercial', 'fluids'], 'description' => 'Категория каталога (passengers, nev, commercial, fluids)'],
                         'badge_text' => ['type' => 'string', 'description' => 'Текст главного бейджа (например: API SQ, HYBRID / EV, API CK-4)'],
                         'specs' => [
                             'type' => 'array',
@@ -436,7 +436,23 @@ function lopal_get_ai_tools_schema(): array {
                             'description' => 'Массив спецификаций и допусков (например: ["SAE 0W-20", "API SQ", "ILSAC GF-7A", "Канистра 4 л"])'
                         ],
                         'description' => ['type' => 'string', 'description' => 'Техническое описание продукта'],
-                        'image' => ['type' => 'string', 'description' => 'Путь к изображению (например: assets/products_2026/lopal1-ultra-esf-0w20.png)'],
+                        'image' => ['type' => 'string', 'description' => 'Путь к главному изображению (например: assets/uploads/ai_files/...)'],
+                        'images' => [
+                            'type' => 'array',
+                            'items' => ['type' => 'string'],
+                            'description' => 'Массив всех фото товара (1-е фото автоматически становится главным image и попадает в карусель)'
+                        ],
+                        'pdfs' => [
+                            'type' => 'array',
+                            'items' => [
+                                'type' => 'object',
+                                'properties' => [
+                                    'url' => ['type' => 'string', 'description' => 'Относительный путь к PDF (например assets/uploads/ai_files/...)'],
+                                    'name' => ['type' => 'string', 'description' => 'Читаемое название файла (например TDS_Lopal_0W20.pdf)']
+                                ]
+                            ],
+                            'description' => 'Массив PDF-документов товара (TDS, сертификаты, паспорта качества). Превью 1-й страницы генерируется автоматически.'
+                        ],
                         'detail_url' => ['type' => 'string', 'description' => 'Ссылка на детальную страницу (по умолчанию products.html)']
                     ]
                 ]
@@ -741,25 +757,84 @@ function lopal_ai_exec_tool(string $name, array $args, bool &$siteChanged): arra
             $products = lopal_read_json('products');
             $id = !empty($args['id']) ? trim($args['id']) : ('prod-' . time());
             $cat = $args['category'] ?? 'passengers';
+            if (in_array($cat, ['transmission', 'coolant'])) $cat = 'fluids';
+            $catTitles = [
+                'passengers' => 'Легковые автомобили',
+                'nev' => 'Электрокары & Гибриды (NEV)',
+                'commercial' => 'Коммерческий транспорт',
+                'fluids' => 'Трансмиссия & Техжидкости'
+            ];
             $badgeText = $args['badge_text'] ?? 'API SQ';
             $badgeClass = 'badge-sq';
             if ($cat === 'nev') $badgeClass = 'badge-nev';
             elseif ($cat === 'commercial') $badgeClass = 'badge-ck4';
 
+            $imagesArr = [];
+            if (!empty($args['images']) && is_array($args['images'])) {
+                foreach ($args['images'] as $im) {
+                    $im = trim((string)$im);
+                    if ($im !== '') $imagesArr[] = $im;
+                }
+            }
+            if (!empty($args['image'])) {
+                $singleImg = trim((string)$args['image']);
+                if ($singleImg !== '' && !in_array($singleImg, $imagesArr)) {
+                    array_unshift($imagesArr, $singleImg);
+                }
+            }
+            if (empty($imagesArr)) {
+                $imagesArr = ['assets/products/lopal-1-advance-esf-fe-plus-0w20.jpg'];
+            }
+            $mainImg = $imagesArr[0];
+
+            $pdfsArr = [];
+            if (!empty($args['pdfs']) && is_array($args['pdfs'])) {
+                foreach ($args['pdfs'] as $pd) {
+                    $u = is_array($pd) ? trim((string)($pd['url'] ?? '')) : trim((string)$pd);
+                    if ($u === '') continue;
+                    $nm = is_array($pd) ? trim((string)($pd['name'] ?? basename($u))) : basename($u);
+                    $thumbRel = is_array($pd) ? trim((string)($pd['thumb'] ?? '')) : '';
+                    $absPdf = LOPAL_ROOT_DIR . '/' . ltrim($u, '/');
+                    if ($thumbRel === '' && file_exists($absPdf) && preg_match('/\.pdf$/i', $absPdf)) {
+                        $pref = preg_replace('/\.pdf$/i', '_thumb', $absPdf);
+                        @exec('pdftoppm -png -singlefile -f 1 -l 1 -scale-to 900 ' . escapeshellarg($absPdf) . ' ' . escapeshellarg($pref) . ' 2>/dev/null');
+                        if (file_exists($pref . '.png')) {
+                            $thumbRel = preg_replace('/\.pdf$/i', '_thumb.png', ltrim($u, '/'));
+                        }
+                    }
+                    $pdfsArr[] = ['url' => ltrim($u, '/'), 'name' => $nm, 'thumb' => $thumbRel];
+                }
+            }
+
             $item = [
                 'id' => $id,
+                'slug' => $id,
                 'category' => $cat,
+                'category_title' => $catTitles[$cat] ?? 'Продукция LOPAL',
                 'name' => trim($args['name'] ?? ''),
-                'image' => $args['image'] ?? 'assets/products_2026/lopal1-ultra-esf-0w20.png',
+                'image' => $mainImg,
+                'images' => $imagesArr,
+                'pdfs' => $pdfsArr,
+                'pdf_url' => !empty($pdfsArr) ? $pdfsArr[0]['url'] : '',
+                'pdf_name' => !empty($pdfsArr) ? $pdfsArr[0]['name'] : '',
                 'badges' => [['text' => $badgeText, 'class' => $badgeClass]],
                 'specs' => is_array($args['specs'] ?? null) ? $args['specs'] : ['Оригинал LOPAL'],
                 'description' => trim($args['description'] ?? ''),
                 'detail_url' => $args['detail_url'] ?? 'products.html',
-                'detail_btn_text' => 'Подробнее →'
+                'detail_btn_text' => 'Подробное описание →'
             ];
             $found = false;
             foreach ($products as $k => $p) {
                 if (($p['id'] ?? '') === $id) {
+                    if (empty($args['images']) && empty($args['image']) && !empty($p['images'])) {
+                        $item['images'] = $p['images'];
+                        $item['image'] = $p['image'] ?? $p['images'][0];
+                    }
+                    if (empty($args['pdfs']) && !empty($p['pdfs'])) {
+                        $item['pdfs'] = $p['pdfs'];
+                        $item['pdf_url'] = $p['pdf_url'] ?? '';
+                        $item['pdf_name'] = $p['pdf_name'] ?? '';
+                    }
                     $products[$k] = array_merge($p, $item);
                     $found = true;
                     break;
@@ -770,7 +845,7 @@ function lopal_ai_exec_tool(string $name, array $args, bool &$siteChanged): arra
             lopal_build_products_page();
             lopal_build_sitemap();
             $siteChanged = true;
-            return ['ok' => true, 'message' => 'Товар сохранен, страница products.html пересобрана', 'product' => $item];
+            return ['ok' => true, 'message' => 'Товар сохранен, каталоги products.html (RU) и kz/products.html (KZ) пересобраны', 'product' => $item];
 
         case 'delete_product':
             $id = trim($args['id'] ?? '');
@@ -1250,7 +1325,21 @@ if ($action === 'chat') {
         . "9. Работать с прикрепленными файлами и документами (list_uploaded_files, read_uploaded_file):\n"
         . "   - Если пользователь прикрепил прайс-лист или таблицу (CSV, Excel, TXT, JSON): извлеки товары, характеристики, вязкость и обнови/добавь их через upsert_product, либо добавь дилеров/СТО через upsert_dealer.\n"
         . "   - Если прикреплен текст статьи или пресс-релиза (DOCX, TXT, HTML, PDF): опубликуй как новость через upsert_news, либо размести на соответствующей странице через replace_page_text.\n"
-        . "   - Если прикреплено изображение (JPG, PNG, WebP): файл автоматически сохранен в 'assets/uploads/ai_files/...'. Используй этот относительный путь в поле 'image' товара или новости, либо как <img src=\"...\"> на странице сайта.\n\n"
+        . "   - Если прикреплено изображение (JPG, PNG, WebP): файл автоматически сохранен в 'assets/uploads/ai_files/...'. Если прикреплено несколько фото товара — передавай их ВСЕ массивом в параметр 'images' инструмента upsert_product (первое фото автоматически станет главным 'image').\n"
+        . "   - Если прикреплён один или несколько PDF-документов (TDS, сертификат, паспорт качества) для товара — передавай их массивом в параметр 'pdfs' ({url, name}) инструмента upsert_product. Сервер автоматически сгенерирует превью 1-й страницы через pdftoppm и добавит их в карусель товара после всех фото.\n\n"
+        . "📚 АКТУАЛЬНЫЕ ФУНКЦИИ САЙТА И АДМИНКИ (отвечай на вопросы менеджеров, опираясь на эти факты):\n"
+        . "1. Несколько фото для товара (вкладка «Товары» → ?tab=products или через чат AI):\n"
+        . "   - В форме товара нажать «➕ Загрузить фото (JPG/PNG/WEBP)» — можно выбрать сразу несколько файлов пачкой или догружать по одному (до 15 МБ каждый).\n"
+        . "   - Под кнопкой отображается лента миниатюр: любую фотографию можно сделать главной кнопкой «★ Главным» (перемещается на 1-е место и сохраняется в основное поле image) или удалить кнопкой «✕».\n"
+        . "   - На публичном сайте (products.html и kz/products.html) у клиента отображается карусель с кнопками ‹ / ›, рядом миниатюр под фото и открытием крупной галереи (лайтбокса) по клику.\n"
+        . "2. Несколько PDF-документов на товар (TDS, сертификаты, паспорта качества — до 15 МБ каждый):\n"
+        . "   - В форме товара нажать «📎 Загрузить PDF (можно несколько, до 15 МБ)» — проверяется формат .pdf и размер до 15 МБ.\n"
+        . "   - После загрузки для каждого PDF автоматически создаётся превью 1-й страницы, видны название файла, кнопка «Открыть ↗» и «✕» (удалить).\n"
+        . "   - В карусели у клиента миниатюры PDF появляются в ряду миниатюр сразу после всех фото товара (с уменьшенной 1-й страницей и красным значком PDF в углу). При клике на миниатюру выводится крупное превью 1-й страницы с названием файла и кнопкой «Открыть / скачать PDF ↗», а при клике по самому большому превью открывается PDF-файл целиком.\n"
+        . "3. Другие актуальные разделы сайта:\n"
+        . "   - Раздел «Охлаждение ЦОД» (datacenter.html и kz/datacenter.html): жидкости для охлаждающих пластин Cold Plate (D4082, D4086, D4093) и диэлектрические масла для иммерсионного охлаждения (D4008, D4010, D4012).\n"
+        . "   - Кнопка «Кабинет Дилера» в шапке и подвале ведёт напрямую на B2B-портал https://orders.lopal.kz.\n"
+        . "   - Баннер Kaspi.kz (https://kaspi.kz/shop/search/?text=lopal) размещён на странице service-points.html и в модальном окне «Где купить».\n\n"
         . "Правила:\n"
         . "- Когда пользователь прикрепляет файлы и просит что-то сделать — СРАЗУ изучи содержимое прикрепленных файлов и вызови нужные инструменты (upsert_product, upsert_news, upsert_dealer, replace_page_text), применив изменения на сайте.\n"
         . "- Когда пользователь просит что-то добавить, изменить или удалить на сайте — СРАЗУ вызывай нужный инструмент (function tool), а не просто пиши текст.\n"
