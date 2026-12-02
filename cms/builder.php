@@ -375,34 +375,77 @@ function lopal_render_product_cards_html(array $products, bool $isKz = false): s
         $catTitle = htmlspecialchars($rawCatTitle, ENT_QUOTES, 'UTF-8');
         $name = htmlspecialchars($p['name'] ?? '', ENT_QUOTES, 'UTF-8');
 
-        $rawImages = [];
+        $galleryItems = [];
         if (!empty($p['images']) && is_array($p['images'])) {
             foreach ($p['images'] as $im) {
                 $im = trim((string)$im);
-                if ($im !== '') $rawImages[] = $prefix . ltrim($im, '/');
+                if ($im !== '') $galleryItems[] = ['type' => 'image', 'src' => $prefix . ltrim($im, '/')];
             }
         }
-        if (empty($rawImages)) {
+        if (empty($galleryItems)) {
             $fallback = trim((string)($p['image'] ?? 'assets/products/lopal-1-advance-esf-fe-plus-0w20.jpg'));
-            $rawImages[] = $prefix . ltrim($fallback, '/');
+            $galleryItems[] = ['type' => 'image', 'src' => $prefix . ltrim($fallback, '/')];
         }
-        $mainImg = htmlspecialchars($rawImages[0], ENT_QUOTES, 'UTF-8');
-        $galleryJson = htmlspecialchars(json_encode($rawImages, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8');
+
+        $rawPdfs = [];
+        if (!empty($p['pdfs']) && is_array($p['pdfs'])) {
+            foreach ($p['pdfs'] as $pd) {
+                if (is_array($pd) && !empty($pd['url'])) {
+                    $rawPdfs[] = [
+                        'url' => trim((string)$pd['url']),
+                        'name' => trim((string)($pd['name'] ?? basename((string)$pd['url']))),
+                        'thumb' => trim((string)($pd['thumb'] ?? '')),
+                    ];
+                }
+            }
+        } elseif (!empty($p['pdf_url'])) {
+            $rawPdfs[] = [
+                'url' => trim((string)$p['pdf_url']),
+                'name' => trim((string)($p['pdf_name'] ?? basename((string)$p['pdf_url']))),
+                'thumb' => trim((string)($p['pdf_thumb'] ?? '')),
+            ];
+        }
+
+        foreach ($rawPdfs as $pd) {
+            $galleryItems[] = [
+                'type' => 'pdf',
+                'src' => $pd['thumb'] !== '' ? ($prefix . ltrim($pd['thumb'], '/')) : '',
+                'pdfUrl' => $prefix . ltrim($pd['url'], '/'),
+                'name' => $pd['name'],
+            ];
+        }
+
+        $mainImg = htmlspecialchars($galleryItems[0]['src'], ENT_QUOTES, 'UTF-8');
+        $galleryJson = htmlspecialchars(json_encode($galleryItems, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8');
 
         $galleryControlsHtml = '';
-        if (count($rawImages) > 1) {
-            $dots = '';
-            foreach ($rawImages as $di => $_) {
-                $act = $di === 0 ? ' is-active' : '';
-                $dots .= "<button type=\"button\" class=\"prod-gal-dot{$act}\" data-gal-dot=\"{$di}\" aria-label=\"Фото " . ($di + 1) . "\"></button>";
-            }
-            $totalCnt = count($rawImages);
+        $cardThumbsHtml = '';
+        if (count($galleryItems) > 1) {
+            $totalCnt = count($galleryItems);
             $galleryControlsHtml = <<<HTML
-              <button type="button" class="prod-gal-btn prod-gal-prev" data-gal-prev aria-label="Предыдущее фото">‹</button>
-              <button type="button" class="prod-gal-btn prod-gal-next" data-gal-next aria-label="Следующее фото">›</button>
+              <button type="button" class="prod-gal-btn prod-gal-prev" data-gal-prev aria-label="Предыдущее">‹</button>
+              <button type="button" class="prod-gal-btn prod-gal-next" data-gal-next aria-label="Следующее">›</button>
               <span class="prod-gal-count" data-gal-count>1 / {$totalCnt}</span>
-              <div class="prod-gal-dots">{$dots}</div>
+              <div class="prod-gal-pdf-bar" data-gal-pdf-bar style="display:none;">
+                <span class="prod-gal-pdf-name" data-gal-pdf-name></span>
+                <a class="prod-gal-pdf-btn" data-gal-pdf-link href="#" target="_blank" rel="noopener">Открыть / скачать PDF ↗</a>
+              </div>
 HTML;
+            $thumbsParts = [];
+            foreach ($galleryItems as $gi => $gItem) {
+                $act = $gi === 0 ? ' is-active' : '';
+                if ($gItem['type'] === 'pdf') {
+                    $tTitle = htmlspecialchars($gItem['name'], ENT_QUOTES, 'UTF-8');
+                    $inner = $gItem['src'] !== ''
+                        ? '<img src="' . htmlspecialchars($gItem['src'], ENT_QUOTES, 'UTF-8') . '" alt="' . $tTitle . '">'
+                        : '<span class="prod-thumb-pdf-fallback">📄</span>';
+                    $thumbsParts[] = "<button type=\"button\" class=\"prod-card-thumb-btn is-pdf{$act}\" data-gal-dot=\"{$gi}\" title=\"{$tTitle}\">{$inner}<span class=\"prod-thumb-pdf-tag\">PDF</span></button>";
+                } else {
+                    $tSrc = htmlspecialchars($gItem['src'], ENT_QUOTES, 'UTF-8');
+                    $thumbsParts[] = "<button type=\"button\" class=\"prod-card-thumb-btn{$act}\" data-gal-dot=\"{$gi}\" title=\"Фото " . ($gi + 1) . "\"><img src=\"{$tSrc}\" alt=\"\"></button>";
+                }
+            }
+            $cardThumbsHtml = "\n            <div class=\"prod-card-thumbs\">" . implode('', $thumbsParts) . "</div>";
         }
 
         $desc = htmlspecialchars($p['description'] ?? '', ENT_QUOTES, 'UTF-8');
@@ -410,10 +453,11 @@ HTML;
         $detailBtn = htmlspecialchars($isKz ? $defaultDetailBtn : ($p['detail_btn_text'] ?? $defaultDetailBtn), ENT_QUOTES, 'UTF-8');
 
         $pdfBtnHtml = '';
-        if (!empty($p['pdf_url'])) {
-            $pdfHref = htmlspecialchars($prefix . ltrim((string)$p['pdf_url'], '/'), ENT_QUOTES, 'UTF-8');
-            $pdfTitle = htmlspecialchars((string)($p['pdf_name'] ?: basename((string)$p['pdf_url'])), ENT_QUOTES, 'UTF-8');
-            $pdfBtnHtml = "\n                <a class=\"btn-card-pdf\" href=\"{$pdfHref}\" target=\"_blank\" rel=\"noopener\" title=\"{$pdfTitle}\">{$pdfLabel}</a>";
+        if (!empty($rawPdfs)) {
+            $pdfHref = htmlspecialchars($prefix . ltrim($rawPdfs[0]['url'], '/'), ENT_QUOTES, 'UTF-8');
+            $pdfTitle = htmlspecialchars($rawPdfs[0]['name'], ENT_QUOTES, 'UTF-8');
+            $pdfCountSuffix = count($rawPdfs) > 1 ? (' (' . count($rawPdfs) . ')') : '';
+            $pdfBtnHtml = "\n                <a class=\"btn-card-pdf\" href=\"{$pdfHref}\" target=\"_blank\" rel=\"noopener\" title=\"{$pdfTitle}\">{$pdfLabel}{$pdfCountSuffix}</a>";
         }
 
         $badgesHtml = '';
@@ -442,7 +486,7 @@ HTML;
 {$badgesHtml}              </div>
               <img class="product-card-thumb" src="{$mainImg}" alt="{$name}" data-gallery-open title="Нажмите для увеличения">
 {$galleryControlsHtml}
-            </div>
+            </div>{$cardThumbsHtml}
             <div class="product-card-body">
               <div class="product-category-title">{$catTitle}</div>
               <h3 class="product-name">{$name}</h3>

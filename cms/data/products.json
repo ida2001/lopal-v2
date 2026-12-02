@@ -18,7 +18,20 @@
         ],
         "description": "Флагманское синтетическое моторное масло для современных высокофорсированных двигателей. Соответствует самым свежим требованиям ACEA C5, C6. Защищает турбины и катализаторы от термической деградации.",
         "detail_url": "product-l1-advance-esf-fe-plus.html",
-        "detail_btn_text": "Подробное описание →"
+        "detail_btn_text": "Подробное описание →",
+        "images": [
+            "assets/products_2026/cms_20261119_093256_be0acf.jpg",
+            "assets/products_2026/cms_20261202_151636_a75fdd3e.jpg"
+        ],
+        "pdf_url": "assets/docs/doc_20261202_151713_e2af260c.pdf",
+        "pdf_name": "Счет-заявка 1601194.pdf",
+        "pdfs": [
+            {
+                "url": "assets/docs/doc_20261202_151713_e2af260c.pdf",
+                "name": "Счет-заявка 1601194.pdf",
+                "thumb": "assets/docs/doc_20261202_151713_e2af260c_thumb.png"
+            }
+        ]
     },
     {
         "id": "prod-2",

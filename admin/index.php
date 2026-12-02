@@ -71,31 +71,56 @@ if ($isLogged && $_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_GET['ajax_upl
     }
 
     if ($kind === 'product_pdf') {
-        $f = $_FILES['pdf_file'] ?? null;
-        if (!$f || ($f['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
-            echo json_encode(['ok' => false, 'error' => 'Файл не загружен'], JSON_UNESCAPED_UNICODE);
-            exit;
-        }
-        if (($f['size'] ?? 0) > 15 * 1024 * 1024) {
-            echo json_encode(['ok' => false, 'error' => 'Размер PDF превышает 15 МБ'], JSON_UNESCAPED_UNICODE);
-            exit;
-        }
-        $origName = basename($f['name'] ?? 'document.pdf');
-        $ext = strtolower(pathinfo($origName, PATHINFO_EXTENSION));
-        $head = @file_get_contents($f['tmp_name'], false, null, 0, 5);
-        if ($ext !== 'pdf' || strncmp((string)$head, '%PDF-', 5) !== 0) {
-            echo json_encode(['ok' => false, 'error' => 'Допустимы только корректные файлы формата .pdf'], JSON_UNESCAPED_UNICODE);
-            exit;
-        }
         $docsDir = LOPAL_ROOT_DIR . '/assets/docs';
         if (!is_dir($docsDir)) @mkdir($docsDir, 0755, true);
-        $safeName = 'doc_' . date('Ymd_His') . '_' . bin2hex(random_bytes(4)) . '.pdf';
-        $destRel = 'assets/docs/' . $safeName;
-        if (@move_uploaded_file($f['tmp_name'], LOPAL_ROOT_DIR . '/' . $destRel)) {
-            echo json_encode(['ok' => true, 'url' => $destRel, 'name' => $origName], JSON_UNESCAPED_UNICODE);
-        } else {
-            echo json_encode(['ok' => false, 'error' => 'Не удалось сохранить PDF на сервере'], JSON_UNESCAPED_UNICODE);
+        $uploaded = [];
+        $errors = [];
+        $filesList = [];
+        if (!empty($_FILES['pdf_files']) && is_array($_FILES['pdf_files']['name'])) {
+            $cnt = count($_FILES['pdf_files']['name']);
+            for ($i = 0; $i < $cnt; $i++) {
+                $filesList[] = [
+                    'name' => $_FILES['pdf_files']['name'][$i] ?? 'document.pdf',
+                    'tmp_name' => $_FILES['pdf_files']['tmp_name'][$i] ?? '',
+                    'error' => $_FILES['pdf_files']['error'][$i] ?? UPLOAD_ERR_NO_FILE,
+                    'size' => $_FILES['pdf_files']['size'][$i] ?? 0,
+                ];
+            }
+        } elseif (!empty($_FILES['pdf_file'])) {
+            $filesList[] = $_FILES['pdf_file'];
         }
+        foreach ($filesList as $f) {
+            $origName = basename($f['name'] ?? 'document.pdf');
+            if (($f['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+                $errors[] = $origName . ': ошибка загрузки';
+                continue;
+            }
+            if (($f['size'] ?? 0) > 15 * 1024 * 1024) {
+                $errors[] = $origName . ': превышает 15 МБ';
+                continue;
+            }
+            $ext = strtolower(pathinfo($origName, PATHINFO_EXTENSION));
+            $head = @file_get_contents($f['tmp_name'], false, null, 0, 5);
+            if ($ext !== 'pdf' || strncmp((string)$head, '%PDF-', 5) !== 0) {
+                $errors[] = $origName . ': допустимы только корректные .pdf';
+                continue;
+            }
+            $baseId = 'doc_' . date('Ymd_His') . '_' . bin2hex(random_bytes(4));
+            $destRel = 'assets/docs/' . $baseId . '.pdf';
+            $destAbs = LOPAL_ROOT_DIR . '/' . $destRel;
+            if (@move_uploaded_file($f['tmp_name'], $destAbs)) {
+                $thumbRel = '';
+                $thumbPrefix = LOPAL_ROOT_DIR . '/assets/docs/' . $baseId . '_thumb';
+                @exec('pdftoppm -png -singlefile -f 1 -l 1 -scale-to 900 ' . escapeshellarg($destAbs) . ' ' . escapeshellarg($thumbPrefix) . ' 2>/dev/null');
+                if (file_exists($thumbPrefix . '.png')) {
+                    $thumbRel = 'assets/docs/' . $baseId . '_thumb.png';
+                }
+                $uploaded[] = ['url' => $destRel, 'name' => $origName, 'thumb' => $thumbRel];
+            } else {
+                $errors[] = $origName . ': не удалось сохранить на сервере';
+            }
+        }
+        echo json_encode(['ok' => count($uploaded) > 0, 'pdfs' => $uploaded, 'errors' => $errors], JSON_UNESCAPED_UNICODE);
         exit;
     }
 
@@ -207,8 +232,24 @@ if ($isLogged && $_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST['cms_act
             $imagesArr = [$fallbackImg !== '' ? $fallbackImg : 'assets/products/lopal-1-advance-esf-fe-plus-0w20.jpg'];
         }
         $imgPath = $imagesArr[0];
-        $pdfUrl = trim($_POST['pdf_url'] ?? '');
-        $pdfName = trim($_POST['pdf_name'] ?? '');
+        $pdfsArr = [];
+        if (!empty($_POST['pdfs_json'])) {
+            $decPdfs = json_decode($_POST['pdfs_json'], true);
+            if (is_array($decPdfs)) {
+                foreach ($decPdfs as $pd) {
+                    if (!is_array($pd)) continue;
+                    $u = trim((string)($pd['url'] ?? ''));
+                    if ($u === '') continue;
+                    $pdfsArr[] = [
+                        'url' => $u,
+                        'name' => trim((string)($pd['name'] ?? basename($u))),
+                        'thumb' => trim((string)($pd['thumb'] ?? '')),
+                    ];
+                }
+            }
+        }
+        $pdfUrl = !empty($pdfsArr) ? $pdfsArr[0]['url'] : trim($_POST['pdf_url'] ?? '');
+        $pdfName = !empty($pdfsArr) ? $pdfsArr[0]['name'] : trim($_POST['pdf_name'] ?? '');
         $specsArr = array_values(array_filter(array_map('trim', explode(',', $_POST['specs'] ?? ''))));
         if (empty($specsArr)) $specsArr = ['Оригинальная продукция LOPAL'];
 
@@ -221,6 +262,7 @@ if ($isLogged && $_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST['cms_act
             'name' => trim($_POST['name'] ?? ''),
             'image' => $imgPath,
             'images' => $imagesArr,
+            'pdfs' => $pdfsArr,
             'pdf_url' => $pdfUrl,
             'pdf_name' => $pdfName,
             'badges' => [['class' => ($cat === 'nev' ? 'badge-nev' : 'badge-sq'), 'text' => $badgeText]],
@@ -593,22 +635,19 @@ if ($activeTab === 'mcp') {
             <div style="font-size:11.5px;color:var(--muted);margin-top:6px;">Первое фото автоматически становится главным (<code>image</code>) и отображается первым в каталоге.</div>
           </div>
 
-          <!-- Блок загрузки PDF-документа (TDS / сертификат / паспорт качества) -->
+          <!-- Блок загрузки PDF-документов (TDS / сертификат / паспорт качества, до 15 МБ каждый) -->
           <div style="margin:12px 0;padding:16px;background:#F8FAFC;border:1px solid var(--border);border-radius:12px;">
-            <label style="margin-bottom:8px;">📄 PDF-документ товара (TDS / сертификат / паспорт качества, до 15 МБ)</label>
+            <label style="margin-bottom:8px;">📄 PDF-документы товара (TDS / сертификаты / паспорта качества — можно несколько, до 15 МБ)</label>
+            <input type="hidden" name="pdfs_json" id="prod_pdfs_json" value="[]">
             <input type="hidden" name="pdf_url" id="prod_pdf_url" value="">
             <input type="hidden" name="pdf_name" id="prod_pdf_name" value="">
             <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
-              <input type="file" id="prod_pdf_input" accept="application/pdf,.pdf" style="display:none;" onchange="uploadProductPdf(this)">
-              <button type="button" class="btn btn-outline" onclick="document.getElementById('prod_pdf_input').click()">📎 Загрузить PDF (до 15 МБ)</button>
+              <input type="file" id="prod_pdf_input" multiple accept="application/pdf,.pdf" style="display:none;" onchange="uploadProductPdf(this)">
+              <button type="button" class="btn btn-outline" onclick="document.getElementById('prod_pdf_input').click()">📎 Загрузить PDF (можно несколько, до 15 МБ)</button>
               <span id="prod_pdf_status" style="font-size:12.5px;color:var(--muted);"></span>
             </div>
-            <div id="prod_pdf_preview" style="display:none;margin-top:10px;padding:10px 14px;background:#FFFFFF;border:1px solid #CBD5E1;border-radius:10px;align-items:center;gap:12px;flex-wrap:wrap;">
-              <span style="font-size:18px;">📄</span>
-              <strong id="prod_pdf_label" style="font-size:13.5px;color:#0F172A;flex:1;word-break:break-all;"></strong>
-              <a id="prod_pdf_open" href="#" target="_blank" rel="noopener" class="btn btn-outline" style="padding:5px 12px;font-size:12.5px;">Открыть ↗</a>
-              <button type="button" class="btn btn-danger" style="padding:5px 12px;font-size:12.5px;" onclick="removeProductPdf()">Удалить</button>
-            </div>
+            <div id="prod_pdfs_strip" style="display:flex;flex-wrap:wrap;gap:10px;margin-top:12px;"></div>
+            <div style="font-size:11.5px;color:var(--muted);margin-top:6px;">Для каждого PDF автоматически создаётся превью 1-й страницы — оно появится в карусели товара после всех фото.</div>
           </div>
 
           <label style="margin-top:10px;">Описание продукта *</label>
@@ -631,11 +670,14 @@ if ($activeTab === 'mcp') {
               <div style="font-size:12.5px;color:var(--muted);margin-bottom:4px;"><?= htmlspecialchars(implode(' · ', $p['specs'] ?? [])) ?></div>
               <div style="font-size:13px;color:#475569;"><?= htmlspecialchars($p['description'] ?? '') ?></div>
               <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">
-                <?php $imgCnt = !empty($p['images']) && is_array($p['images']) ? count($p['images']) : (!empty($p['image']) ? 1 : 0); ?>
+                <?php
+                  $imgCnt = !empty($p['images']) && is_array($p['images']) ? count($p['images']) : (!empty($p['image']) ? 1 : 0);
+                  $rowPdfs = !empty($p['pdfs']) && is_array($p['pdfs']) ? $p['pdfs'] : (!empty($p['pdf_url']) ? [['url' => $p['pdf_url'], 'name' => $p['pdf_name'] ?? basename($p['pdf_url'])]] : []);
+                ?>
                 <span style="font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:99px;background:#F1F5F9;color:#334155;">📷 <?= $imgCnt ?> фото</span>
-                <?php if (!empty($p['pdf_url'])): ?>
-                  <a href="../<?= htmlspecialchars($p['pdf_url']) ?>" target="_blank" rel="noopener" style="font-size:11.5px;font-weight:700;padding:2px 9px;border-radius:99px;background:#ECFDF5;color:#047857;border:1px solid #A7F3D0;text-decoration:none;">📄 <?= htmlspecialchars($p['pdf_name'] ?: basename($p['pdf_url'])) ?> ↗</a>
-                <?php endif; ?>
+                <?php foreach ($rowPdfs as $rp): ?>
+                  <a href="../<?= htmlspecialchars($rp['url']) ?>" target="_blank" rel="noopener" style="font-size:11.5px;font-weight:700;padding:2px 9px;border-radius:99px;background:#ECFDF5;color:#047857;border:1px solid #A7F3D0;text-decoration:none;">📄 <?= htmlspecialchars($rp['name'] ?: basename($rp['url'])) ?> ↗</a>
+                <?php endforeach; ?>
               </div>
             </div>
             <div style="display:flex;gap:8px;">
@@ -1610,51 +1652,69 @@ if ($activeTab === 'mcp') {
     input.value = '';
   }
 
-  function renderProductPdfPreview(url, name) {
-    const box = document.getElementById('prod_pdf_preview');
-    const lbl = document.getElementById('prod_pdf_label');
-    const link = document.getElementById('prod_pdf_open');
-    document.getElementById('prod_pdf_url').value = url || '';
-    document.getElementById('prod_pdf_name').value = name || '';
-    if (url) {
-      lbl.textContent = name || url.split('/').pop();
-      link.href = '../' + url;
-      box.style.display = 'flex';
-    } else {
-      box.style.display = 'none';
+  let currentProductPdfs = [];
+
+  function renderProductPdfsStrip() {
+    const strip = document.getElementById('prod_pdfs_strip');
+    const jsonInp = document.getElementById('prod_pdfs_json');
+    document.getElementById('prod_pdf_url').value = currentProductPdfs[0] ? currentProductPdfs[0].url : '';
+    document.getElementById('prod_pdf_name').value = currentProductPdfs[0] ? currentProductPdfs[0].name : '';
+    if (jsonInp) jsonInp.value = JSON.stringify(currentProductPdfs);
+    if (!strip) return;
+    if (!currentProductPdfs.length) {
+      strip.innerHTML = '<span style="font-size:12.5px;color:#64748B;">PDF-документы пока не прикреплены.</span>';
+      return;
     }
+    strip.innerHTML = currentProductPdfs.map((doc, idx) => `
+      <div style="width:150px;background:#FFF;border:1px solid #CBD5E1;border-radius:10px;padding:7px;display:flex;flex-direction:column;gap:6px;position:relative;">
+        <span style="position:absolute;top:7px;right:7px;background:#DC2626;color:#FFF;font-size:9.5px;font-weight:800;padding:2px 6px;border-radius:6px;">PDF</span>
+        ${doc.thumb
+          ? `<img src="../${doc.thumb}" alt="" style="width:100%;height:96px;object-fit:contain;border-radius:6px;background:#F8FAFC;border:1px solid #E2E8F0;">`
+          : `<div style="width:100%;height:96px;display:flex;align-items:center;justify-content:center;font-size:32px;background:#F8FAFC;border-radius:6px;border:1px solid #E2E8F0;">📄</div>`
+        }
+        <div title="${doc.name || ''}" style="font-size:11px;font-weight:700;color:#0F172A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${doc.name || doc.url.split('/').pop()}</div>
+        <div style="display:flex;gap:4px;">
+          <a href="../${doc.url}" target="_blank" rel="noopener" style="flex:1;text-align:center;font-size:10.5px;font-weight:700;padding:4px 5px;border:1px solid #CBD5E1;border-radius:6px;background:#F8FAFC;color:#0F172A;text-decoration:none;">Открыть ↗</a>
+          <button type="button" onclick="removeProductPdf(${idx})" title="Удалить PDF" style="font-size:11px;font-weight:700;padding:4px 7px;border:1px solid #FECACA;border-radius:6px;background:#FEF2F2;color:#DC2626;cursor:pointer;">✕</button>
+        </div>
+      </div>
+    `).join('');
   }
 
-  function removeProductPdf() {
-    renderProductPdfPreview('', '');
+  function removeProductPdf(idx) {
+    currentProductPdfs.splice(idx, 1);
+    renderProductPdfsStrip();
     document.getElementById('prod_pdf_status').textContent = 'Документ удалён (нажмите «Сохранить»)';
   }
 
   async function uploadProductPdf(input) {
-    const f = input.files && input.files[0];
-    if (!f) return;
+    if (!input.files || !input.files.length) return;
     const status = document.getElementById('prod_pdf_status');
-    if (!f.name.toLowerCase().endsWith('.pdf')) {
-      status.textContent = '⚠️ Допустимы только файлы .pdf';
-      input.value = '';
-      return;
-    }
-    if (f.size > 15 * 1024 * 1024) {
-      status.textContent = '⚠️ Размер файла превышает 15 МБ';
-      input.value = '';
-      return;
-    }
-    status.textContent = '⏳ Загрузка PDF...';
     const fd = new FormData();
-    fd.append('pdf_file', f);
+    let validCount = 0;
+    for (const f of input.files) {
+      if (!f.name.toLowerCase().endsWith('.pdf')) {
+        status.textContent = '⚠️ Пропущен ' + f.name + ' (только .pdf)';
+        continue;
+      }
+      if (f.size > 15 * 1024 * 1024) {
+        status.textContent = '⚠️ ' + f.name + ' превышает 15 МБ';
+        continue;
+      }
+      fd.append('pdf_files[]', f);
+      validCount++;
+    }
+    if (!validCount) { input.value = ''; return; }
+    status.textContent = '⏳ Загрузка PDF и генерация превью...';
     try {
       const res = await fetch('?ajax_upload=product_pdf', { method: 'POST', body: fd });
       const data = await res.json();
-      if (data.ok) {
-        renderProductPdfPreview(data.url, data.name);
-        status.textContent = '✅ PDF загружен';
+      if (data.pdfs && data.pdfs.length) {
+        data.pdfs.forEach(d => currentProductPdfs.push(d));
+        renderProductPdfsStrip();
+        status.textContent = '✅ Загружено PDF: ' + data.pdfs.length;
       } else {
-        status.textContent = '⚠️ ' + (data.error || 'Ошибка загрузки PDF');
+        status.textContent = '⚠️ ' + ((data.errors && data.errors.join('; ')) || 'Ошибка загрузки PDF');
       }
     } catch (e) {
       status.textContent = '⚠️ Ошибка сети при загрузке PDF';
@@ -1671,8 +1731,9 @@ if ($activeTab === 'mcp') {
     document.getElementById('prod_desc').value = '';
     document.getElementById('prod_url').value = 'products.html';
     currentProductImages = [];
+    currentProductPdfs = [];
     renderProductImagesStrip();
-    renderProductPdfPreview('', '');
+    renderProductPdfsStrip();
     document.getElementById('prod_img_status').textContent = '';
     document.getElementById('prod_pdf_status').textContent = '';
   }
@@ -1692,14 +1753,22 @@ if ($activeTab === 'mcp') {
     } else {
       currentProductImages = [];
     }
+    if (Array.isArray(p.pdfs) && p.pdfs.length) {
+      currentProductPdfs = p.pdfs.map(x => ({ url: x.url || '', name: x.name || '', thumb: x.thumb || '' }));
+    } else if (p.pdf_url) {
+      currentProductPdfs = [{ url: p.pdf_url, name: p.pdf_name || p.pdf_url.split('/').pop(), thumb: p.pdf_thumb || '' }];
+    } else {
+      currentProductPdfs = [];
+    }
     renderProductImagesStrip();
-    renderProductPdfPreview(p.pdf_url || '', p.pdf_name || '');
+    renderProductPdfsStrip();
     document.getElementById('prod_img_status').textContent = '';
     document.getElementById('prod_pdf_status').textContent = '';
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
   if (document.getElementById('prod_images_strip')) {
     renderProductImagesStrip();
+    renderProductPdfsStrip();
   }
   // =================== Интерактивная карта выбора точки дилера (Leaflet) ===================
   let dealerMap = null;

@@ -911,12 +911,20 @@
     })();
 
     /* ------------------------------------------------------------
-       10. Галерея фото на карточках товаров (Вариант А: листалка + лайтбокс)
+       10. Галерея фото + превью PDF на карточках товаров (Вариант А + лайтбокс)
        ------------------------------------------------------------ */
     (function initProductGalleries() {
       var lb = null;
-      var lbImgs = [];
+      var lbItems = [];
       var lbIdx = 0;
+
+      function normalizeItems(raw) {
+        if (!Array.isArray(raw)) return [];
+        return raw.map(function (it) {
+          if (typeof it === 'string') return { type: 'image', src: it };
+          return it;
+        });
+      }
 
       function ensureLightbox() {
         if (lb) return lb;
@@ -932,8 +940,15 @@
             '</div>' +
             '<div class="lopal-lb-stage">' +
               '<button type="button" class="lopal-lb-nav lopal-lb-prev" id="lopalLbPrev" aria-label="Предыдущее">‹</button>' +
-              '<img id="lopalLbImg" src="" alt="">' +
+              '<div class="lopal-lb-media-wrap" id="lopalLbMediaWrap">' +
+                '<img id="lopalLbImg" src="" alt="">' +
+                '<div class="lopal-lb-pdf-fallback" id="lopalLbPdfFallback" style="display:none;">📄</div>' +
+              '</div>' +
               '<button type="button" class="lopal-lb-nav lopal-lb-next" id="lopalLbNext" aria-label="Следующее">›</button>' +
+            '</div>' +
+            '<div class="lopal-lb-pdf-bar" id="lopalLbPdfBar" style="display:none;">' +
+              '<span class="lopal-lb-pdf-name" id="lopalLbPdfName"></span>' +
+              '<a class="lopal-lb-pdf-open" id="lopalLbPdfOpen" href="#" target="_blank" rel="noopener">Открыть / скачать PDF ↗</a>' +
             '</div>' +
             '<div class="lopal-lb-thumbs" id="lopalLbThumbs"></div>' +
           '</div>';
@@ -941,6 +956,12 @@
 
         lb.addEventListener('click', function (e) {
           if (e.target.hasAttribute('data-lb-close')) closeLightbox();
+        });
+        document.getElementById('lopalLbMediaWrap').addEventListener('click', function () {
+          var cur = lbItems[lbIdx];
+          if (cur && cur.type === 'pdf' && cur.pdfUrl) {
+            window.open(cur.pdfUrl, '_blank', 'noopener');
+          }
         });
         document.getElementById('lopalLbPrev').addEventListener('click', function () { setLbIndex(lbIdx - 1); });
         document.getElementById('lopalLbNext').addEventListener('click', function () { setLbIndex(lbIdx + 1); });
@@ -954,17 +975,51 @@
       }
 
       function setLbIndex(idx) {
-        if (!lbImgs.length) return;
-        lbIdx = (idx + lbImgs.length) % lbImgs.length;
-        document.getElementById('lopalLbImg').src = lbImgs[lbIdx];
-        document.getElementById('lopalLbCounter').textContent = lbImgs.length > 1 ? ((lbIdx + 1) + ' / ' + lbImgs.length) : '';
-        document.getElementById('lopalLbPrev').style.display = lbImgs.length > 1 ? '' : 'none';
-        document.getElementById('lopalLbNext').style.display = lbImgs.length > 1 ? '' : 'none';
+        if (!lbItems.length) return;
+        lbIdx = (idx + lbItems.length) % lbItems.length;
+        var item = lbItems[lbIdx];
+        var imgEl = document.getElementById('lopalLbImg');
+        var fbEl = document.getElementById('lopalLbPdfFallback');
+        var pdfBar = document.getElementById('lopalLbPdfBar');
+        var mediaWrap = document.getElementById('lopalLbMediaWrap');
+
+        if (item.type === 'pdf') {
+          if (item.src) {
+            imgEl.src = item.src;
+            imgEl.style.display = '';
+            fbEl.style.display = 'none';
+          } else {
+            imgEl.style.display = 'none';
+            fbEl.style.display = 'flex';
+          }
+          mediaWrap.classList.add('is-pdf-clickable');
+          mediaWrap.title = 'Нажмите, чтобы открыть PDF целиком';
+          document.getElementById('lopalLbPdfName').textContent = '📄 ' + (item.name || 'Документ PDF');
+          document.getElementById('lopalLbPdfOpen').href = item.pdfUrl || '#';
+          pdfBar.style.display = 'flex';
+        } else {
+          imgEl.src = item.src || '';
+          imgEl.style.display = '';
+          fbEl.style.display = 'none';
+          mediaWrap.classList.remove('is-pdf-clickable');
+          mediaWrap.title = '';
+          pdfBar.style.display = 'none';
+        }
+
+        document.getElementById('lopalLbCounter').textContent = lbItems.length > 1 ? ((lbIdx + 1) + ' / ' + lbItems.length) : '';
+        document.getElementById('lopalLbPrev').style.display = lbItems.length > 1 ? '' : 'none';
+        document.getElementById('lopalLbNext').style.display = lbItems.length > 1 ? '' : 'none';
+
         var thumbs = document.getElementById('lopalLbThumbs');
-        if (lbImgs.length > 1) {
+        if (lbItems.length > 1) {
           thumbs.style.display = 'flex';
-          thumbs.innerHTML = lbImgs.map(function (src, i) {
-            return '<button type="button" class="lopal-lb-thumb' + (i === lbIdx ? ' is-active' : '') + '" data-lb-thumb="' + i + '"><img src="' + src + '" alt=""></button>';
+          thumbs.innerHTML = lbItems.map(function (it, i) {
+            var isPdf = it.type === 'pdf';
+            var inner = it.src
+              ? '<img src="' + it.src + '" alt="">'
+              : '<span class="prod-thumb-pdf-fallback">📄</span>';
+            var badge = isPdf ? '<span class="prod-thumb-pdf-tag">PDF</span>' : '';
+            return '<button type="button" class="lopal-lb-thumb' + (i === lbIdx ? ' is-active' : '') + (isPdf ? ' is-pdf' : '') + '" data-lb-thumb="' + i + '" title="' + (it.name || '') + '">' + inner + badge + '</button>';
           }).join('');
           thumbs.querySelectorAll('[data-lb-thumb]').forEach(function (b) {
             b.addEventListener('click', function () { setLbIndex(parseInt(b.getAttribute('data-lb-thumb'), 10)); });
@@ -974,9 +1029,9 @@
         }
       }
 
-      function openLightbox(imgs, startIdx, title) {
+      function openLightbox(items, startIdx, title) {
         ensureLightbox();
-        lbImgs = imgs || [];
+        lbItems = normalizeItems(items);
         document.getElementById('lopalLbTitle').textContent = title || '';
         setLbIndex(startIdx || 0);
         lb.classList.add('is-open');
@@ -989,17 +1044,43 @@
         document.body.style.overflow = '';
       }
 
-      function updateCardGallery(box, newIdx) {
-        var imgs = [];
-        try { imgs = JSON.parse(box.getAttribute('data-gallery') || '[]'); } catch (e) {}
-        if (!imgs.length) return;
-        var idx = (newIdx + imgs.length) % imgs.length;
+      function updateCardGallery(card, newIdx) {
+        var box = card.querySelector('[data-gallery]');
+        if (!box) return;
+        var items = [];
+        try { items = normalizeItems(JSON.parse(box.getAttribute('data-gallery') || '[]')); } catch (e) {}
+        if (!items.length) return;
+        var idx = (newIdx + items.length) % items.length;
+        var cur = items[idx];
         box.setAttribute('data-gallery-idx', String(idx));
+
         var imgEl = box.querySelector('.product-card-thumb');
-        if (imgEl) imgEl.src = imgs[idx];
+        var pdfBar = box.querySelector('[data-gal-pdf-bar]');
+        if (imgEl) {
+          if (cur.type === 'pdf') {
+            imgEl.src = cur.src || imgEl.src;
+            imgEl.title = 'Нажмите, чтобы открыть PDF целиком';
+            box.classList.add('is-showing-pdf');
+          } else {
+            imgEl.src = cur.src;
+            imgEl.title = 'Нажмите для увеличения';
+            box.classList.remove('is-showing-pdf');
+          }
+        }
+        if (pdfBar) {
+          if (cur.type === 'pdf') {
+            var nameEl = pdfBar.querySelector('[data-gal-pdf-name]');
+            var linkEl = pdfBar.querySelector('[data-gal-pdf-link]');
+            if (nameEl) nameEl.textContent = cur.name || 'Документ PDF';
+            if (linkEl) linkEl.href = cur.pdfUrl || '#';
+            pdfBar.style.display = 'flex';
+          } else {
+            pdfBar.style.display = 'none';
+          }
+        }
         var cntEl = box.querySelector('[data-gal-count]');
-        if (cntEl) cntEl.textContent = (idx + 1) + ' / ' + imgs.length;
-        box.querySelectorAll('[data-gal-dot]').forEach(function (d, i) {
+        if (cntEl) cntEl.textContent = (idx + 1) + ' / ' + items.length;
+        card.querySelectorAll('[data-gal-dot]').forEach(function (d, i) {
           d.classList.toggle('is-active', i === idx);
         });
       }
@@ -1009,35 +1090,42 @@
         if (prev) {
           e.preventDefault();
           e.stopPropagation();
-          var box = prev.closest('[data-gallery]');
-          if (box) updateCardGallery(box, parseInt(box.getAttribute('data-gallery-idx') || '0', 10) - 1);
+          var cardP = prev.closest('.product-card');
+          var boxP = cardP && cardP.querySelector('[data-gallery]');
+          if (cardP && boxP) updateCardGallery(cardP, parseInt(boxP.getAttribute('data-gallery-idx') || '0', 10) - 1);
           return;
         }
         var next = e.target.closest('[data-gal-next]');
         if (next) {
           e.preventDefault();
           e.stopPropagation();
-          var boxN = next.closest('[data-gallery]');
-          if (boxN) updateCardGallery(boxN, parseInt(boxN.getAttribute('data-gallery-idx') || '0', 10) + 1);
+          var cardN = next.closest('.product-card');
+          var boxN = cardN && cardN.querySelector('[data-gallery]');
+          if (cardN && boxN) updateCardGallery(cardN, parseInt(boxN.getAttribute('data-gallery-idx') || '0', 10) + 1);
           return;
         }
         var dot = e.target.closest('[data-gal-dot]');
         if (dot) {
           e.preventDefault();
           e.stopPropagation();
-          var boxD = dot.closest('[data-gallery]');
-          if (boxD) updateCardGallery(boxD, parseInt(dot.getAttribute('data-gal-dot') || '0', 10));
+          var cardD = dot.closest('.product-card');
+          if (cardD) updateCardGallery(cardD, parseInt(dot.getAttribute('data-gal-dot') || '0', 10));
           return;
         }
         var thumb = e.target.closest('[data-gallery-open]');
         if (thumb) {
           var boxO = thumb.closest('[data-gallery]');
           if (!boxO) return;
-          var imgs = [];
-          try { imgs = JSON.parse(boxO.getAttribute('data-gallery') || '[]'); } catch (err) {}
-          if (!imgs.length && thumb.src) imgs = [thumb.src];
+          var items = [];
+          try { items = normalizeItems(JSON.parse(boxO.getAttribute('data-gallery') || '[]')); } catch (err) {}
+          if (!items.length && thumb.src) items = [{ type: 'image', src: thumb.src }];
           var curIdx = parseInt(boxO.getAttribute('data-gallery-idx') || '0', 10);
-          openLightbox(imgs, curIdx, boxO.getAttribute('data-gallery-title') || thumb.alt || '');
+          var cur = items[curIdx];
+          if (cur && cur.type === 'pdf' && cur.pdfUrl) {
+            window.open(cur.pdfUrl, '_blank', 'noopener');
+          } else {
+            openLightbox(items, curIdx, boxO.getAttribute('data-gallery-title') || thumb.alt || '');
+          }
         }
       });
     })();

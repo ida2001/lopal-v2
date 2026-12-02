@@ -3073,3 +3073,154 @@ html[lang="kk"] .site-nav a {
   height: 100%;
   object-fit: contain;
 }
+
+/* ============================================================
+   Ряд миниатюр (фото + PDF) на карточке и панель PDF в лайтбоксе
+   ============================================================ */
+.prod-card-thumbs {
+  display: flex;
+  gap: 6px;
+  padding: 8px 12px;
+  background: #F8FAFC;
+  border-bottom: 1px solid #E2E8F0;
+  overflow-x: auto;
+}
+.prod-card-thumb-btn {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  padding: 2px;
+  border-radius: 7px;
+  border: 2px solid #E2E8F0;
+  background: #FFFFFF;
+  cursor: pointer;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  transition: border-color 0.15s ease;
+}
+.prod-card-thumb-btn.is-active {
+  border-color: #00843D;
+}
+.prod-card-thumb-btn img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.prod-thumb-pdf-fallback {
+  font-size: 20px;
+  line-height: 1;
+}
+.prod-thumb-pdf-tag {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  background: #DC2626;
+  color: #FFFFFF;
+  font-size: 8px;
+  font-weight: 900;
+  padding: 1px 4px;
+  border-radius: 4px;
+  line-height: 1.1;
+  letter-spacing: 0.02em;
+}
+.lopal-lb-thumb {
+  position: relative;
+  overflow: hidden;
+}
+.lopal-lb-thumb .prod-thumb-pdf-tag {
+  font-size: 9px;
+  padding: 1px 5px;
+}
+.prod-gal-pdf-bar {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  background: rgba(15, 23, 42, 0.88);
+  color: #FFFFFF;
+  padding: 7px 10px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  z-index: 5;
+  backdrop-filter: blur(4px);
+}
+.prod-gal-pdf-name {
+  font-size: 11.5px;
+  font-weight: 600;
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.prod-gal-pdf-btn {
+  font-size: 11px;
+  font-weight: 800;
+  color: #FFFFFF;
+  background: #00843D;
+  padding: 4px 9px;
+  border-radius: 7px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.prod-gal-pdf-btn:hover {
+  background: #006B31;
+}
+.product-card-top.is-showing-pdf .product-card-thumb {
+  cursor: pointer;
+}
+.lopal-lb-media-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  max-height: 60vh;
+}
+.lopal-lb-media-wrap.is-pdf-clickable {
+  cursor: pointer;
+}
+.lopal-lb-pdf-fallback {
+  width: 240px;
+  height: 300px;
+  background: #FFFFFF;
+  border: 1px solid #CBD5E1;
+  border-radius: 12px;
+  font-size: 72px;
+  align-items: center;
+  justify-content: center;
+}
+.lopal-lb-pdf-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 18px;
+  background: #F1F5F9;
+  border-top: 1px solid #E2E8F0;
+  flex-wrap: wrap;
+}
+.lopal-lb-pdf-name {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #0F172A;
+  word-break: break-all;
+}
+.lopal-lb-pdf-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px;
+  border-radius: 99px;
+  background: #00843D;
+  color: #FFFFFF;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.lopal-lb-pdf-open:hover {
+  background: #006B31;
+}
